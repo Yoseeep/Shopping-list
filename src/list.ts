@@ -1,5 +1,5 @@
 import { bump, Member } from './families'
-import { Env, HttpError, User, integer, json, norm, readBytes, readJson, reply, text } from './http'
+import { Env, HttpError, Statement, User, integer, json, norm, readBytes, readJson, reply, text } from './http'
 
 const DAY = 86_400_000
 const MAX_PRODUCTS = 1500, MAX_OPEN = 300, MAX_PHOTOS = 300, MAX_STORES = 15, MAX_PHOTO_BYTES = 200_000
@@ -27,7 +27,7 @@ export async function addItem(req: Request, env: Env, f: string, user: User): Pr
   const open = await env.DB.prepare('SELECT COUNT(*) n FROM items WHERE family_id = ? AND done_at IS NULL').bind(f).first<{ n: number }>()
   if (open!.n >= MAX_OPEN) throw new HttpError(409, 'La lista está llena. Marca o quita algo antes.')
   let productId: string
-  const before: D1PreparedStatement[] = []
+  const before: Statement[] = []
   if (body.productId !== undefined) {
     if (!isId(body.productId)) throw missing()
     productId = body.productId
@@ -65,7 +65,7 @@ export async function addItem(req: Request, env: Env, f: string, user: User): Pr
 export async function changeItem(req: Request, env: Env, f: string, id: string, user: User): Promise<Response> {
   const body = await readJson(req)
   if (!await env.DB.prepare('SELECT 1 FROM items WHERE id = ? AND family_id = ?').bind(id, f).first()) throw missing()
-  const work: D1PreparedStatement[] = []
+  const work: Statement[] = []
   if (body.qty !== undefined) work.push(env.DB.prepare('UPDATE items SET qty = ? WHERE id = ?').bind(integer(body.qty, 'Cantidad', 1, 99), id))
   if (body.done === true) work.push(env.DB.prepare('UPDATE items SET done_at = ?, done_by = ? WHERE id = ? AND done_at IS NULL').bind(Date.now(), user.id, id))
   else if (body.done === false) {
@@ -95,7 +95,7 @@ const ownProduct = async (env: Env, f: string, id: string) => {
 export async function changeProduct(req: Request, env: Env, f: string, id: string): Promise<Response> {
   const body = await readJson(req)
   await ownProduct(env, f, id)
-  const work: D1PreparedStatement[] = []
+  const work: Statement[] = []
   if (body.name !== undefined) {
     const name = text(body.name, 'Nombre', 80)
     const clash = await env.DB.prepare('SELECT 1 FROM products a JOIN products b ON b.family_id = a.family_id AND b.catalog_id = a.catalog_id AND b.id <> a.id WHERE a.id = ? AND b.norm = ?').bind(id, norm(name)).first()
@@ -162,7 +162,7 @@ export async function addPhoto(req: Request, env: Env, f: string): Promise<Respo
   return json({ id }, 201)
 }
 export async function getPhoto(env: Env, f: string, id: string): Promise<Response> {
-  const p = await env.DB.prepare('SELECT mime, data FROM photos WHERE id = ? AND family_id = ?').bind(id, f).first<{ mime: string; data: number[] }>()
+  const p = await env.DB.prepare('SELECT mime, data FROM photos WHERE id = ? AND family_id = ?').bind(id, f).first<{ mime: string; data: ArrayBuffer }>()
   if (!p) throw missing()
   return reply(new Uint8Array(p.data), 200, { 'content-type': p.mime, 'content-disposition': 'inline; filename="foto"', 'cache-control': 'private, max-age=86400' })
 }

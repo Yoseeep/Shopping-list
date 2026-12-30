@@ -1,13 +1,13 @@
 // Local browser walk-through. Sessions are written straight into the LOCAL database; the app has no test login.
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import puppeteer from 'puppeteer-core'
 const U = 'http://localhost:8799', log = (...a) => console.log(...a), wait = ms => new Promise(r => setTimeout(r, ms))
-const sql = s => execFileSync('npx', ['wrangler', 'd1', 'execute', 'lista-compra', '--local', '--command', s], { stdio: 'pipe' })
+const sql = q => fetch(U + '/api/__sql', { method: 'POST', body: JSON.stringify([q, []]) })
 const people = [['Marta', 'u1'], ['Ana <b>x</b>', 'u2']].map(([name, id]) => ({ name, id: id.padEnd(36, '0'), t: randomBytes(32).toString('base64url') }))
-sql(`DELETE FROM families; DELETE FROM users; ` + people.map(p => `INSERT INTO users VALUES('${p.id}','g${p.id}','${p.name}',1); INSERT INTO sessions VALUES('${createHash('sha256').update(p.t).digest('hex')}','${p.id}',${Date.now() + 9e8});`).join(' '))
-const srv = spawn('npx', ['wrangler', 'dev', '--port', '8799', '--var', 'GOOGLE_CLIENT_ID:test'], { stdio: 'pipe', detached: true })
+const srv = spawn('npx', ['wrangler', 'dev', 'test/entry.ts', '--port', '8799', '--var', 'GOOGLE_CLIENT_ID:test'], { stdio: 'pipe', detached: true })
 for (let i = 0; i < 60; i++) { try { await fetch(U); break } catch { await wait(500) } }
+await sql(`DELETE FROM families; DELETE FROM users; ` + people.map(p => `INSERT INTO users VALUES('${p.id}','g${p.id}','${p.name}',1); INSERT INTO sessions VALUES('${createHash('sha256').update(p.t).digest('hex')}','${p.id}',${Date.now() + 9e8});`).join(' '))
 const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] }), problems = []
 const open = async (p, dark) => {
   const c = await b.createBrowserContext(), g = await c.newPage()

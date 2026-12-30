@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { person, start, upstream } from './helpers.mjs'
 const { mf, db } = await start()
+await db.prepare("DELETE FROM catalog WHERE category <> 'index'").run()
 after(() => mf.dispose())
 const a = await person(mf, 'a', 'Marta'), x = await person(mf, 'x', 'Ajeno')
 const f = (await a.call('POST', 'families', { name: 'Casa' })).data.id, g = (await x.call('POST', 'families', { name: 'Otra' })).data.id

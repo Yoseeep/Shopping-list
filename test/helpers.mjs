@@ -1,5 +1,4 @@
 import { build } from 'esbuild'
-import { readFileSync } from 'node:fs'
 import { Miniflare, Response as MfResponse } from 'miniflare4'
 
 export const ORIGIN = 'https://lista.test', CLIENT = 'test-client.apps.googleusercontent.com'
@@ -11,11 +10,10 @@ const jwk = { ...(await crypto.subtle.exportKey('jwk', good.publicKey)), kid: 'k
 export const upstream = {}
 
 export async function start({ authLimit = 100000 } = {}) {
-  const out = await build({ entryPoints: ['src/index.ts'], bundle: true, format: 'esm', write: false })
+  const out = await build({ entryPoints: ['test/entry.ts'], bundle: true, external: ['cloudflare:workers'], loader: { '.sql': 'text' }, format: 'esm', write: false })
   const mf = new Miniflare({
     modules: true, script: out.outputFiles[0].text, compatibilityDate: '2026-07-01',
-    d1Databases: ['DB'], bindings: { GOOGLE_CLIENT_ID: CLIENT },
-    ratelimits: { AUTH_LIMIT: { namespace_id: '1', simple: { limit: authLimit, period: 60 } }, USER_LIMIT: { namespace_id: '2', simple: { limit: 100000, period: 60 } } },
+    durableObjects: { STORE: { className: 'Store', useSQLite: true } }, bindings: { GOOGLE_CLIENT_ID: CLIENT, AUTH_PER_MINUTE: String(authLimit) },
     serviceBindings: { ASSETS: () => new MfResponse('asset') },
     outboundService: req => {
       if (req.url === 'https://www.googleapis.com/oauth2/v3/certs') return MfResponse.json({ keys: [jwk] }, { headers: { 'cache-control': 'max-age=3600' } })
@@ -23,8 +21,9 @@ export async function start({ authLimit = 100000 } = {}) {
       return u ? new MfResponse(u) : new MfResponse('no', { status: 404 })
     },
   })
-  const db = await mf.getD1Database('DB')
-  for (const s of readFileSync('migrations/0001_init.sql', 'utf8').split(/;\s*\n/)) if (s.trim()) await db.prepare(s).run()
+  const sql = async (q, v) => (await mf.dispatchFetch(ORIGIN + '/api/__sql', { method: 'POST', body: JSON.stringify([q, v]) })).json()
+  const stmt = (q, v = []) => ({ bind: (...b) => stmt(q, b), run: () => sql(q, v), all: async () => ({ results: await sql(q, v) }), first: async () => (await sql(q, v))[0] ?? null })
+  const db = { prepare: q => stmt(q) }
   return { mf, db }
 }
 

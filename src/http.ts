@@ -1,7 +1,18 @@
+import type { Store } from './store'
+
 export interface Limiter { limit(o: { key: string }): Promise<{ success: boolean }> }
-export interface Env {
-  DB: D1Database; ASSETS: Fetcher; AUTH_LIMIT: Limiter; USER_LIMIT: Limiter; GOOGLE_CLIENT_ID: string;
+export interface Result<T> { results: T[]; meta: { changes: number } }
+export interface Statement {
+  bind(...values: (string | number | null | ArrayBuffer)[]): Statement
+  first<T = Record<string, unknown>>(): Promise<T | null>
+  all<T = Record<string, unknown>>(): Promise<Result<T>>
+  run(): Promise<Result<unknown>>
 }
+/** The few database calls the app uses. batch() applies everything or nothing. */
+export interface Db { prepare(sql: string): Statement; batch<T = any>(list: Statement[]): Promise<Result<T>[]> }
+export interface Env { DB: Db; AUTH_LIMIT: Limiter; USER_LIMIT: Limiter; GOOGLE_CLIENT_ID: string }
+/** What Cloudflare hands to the Worker. AUTH_PER_MINUTE is only set in tests. */
+export interface Bindings { STORE: DurableObjectNamespace<Store>; ASSETS: Fetcher; GOOGLE_CLIENT_ID: string; AUTH_PER_MINUTE?: string }
 export interface User { id: string; name: string }
 
 export class HttpError extends Error {

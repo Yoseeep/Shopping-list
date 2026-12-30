@@ -1,5 +1,5 @@
 import { signedOut } from './auth'
-import { Env, HttpError, User, json, randomToken, readJson, reply, sha256, text } from './http'
+import { Env, HttpError, Statement, User, json, randomToken, readJson, reply, sha256, text } from './http'
 
 const INVITE_MS = 7 * 86_400_000
 const MAX_MEMBERS = 20, MAX_FAMILIES = 10, MAX_INVITES = 10
@@ -33,7 +33,7 @@ export async function renameMe(req: Request, env: Env, user: User): Promise<Resp
 }
 
 /** Takes someone out of a group (or all): hands over the admin role, deletes groups left empty. */
-function leaveStatements(env: Env, userId: string, familyId?: string): D1PreparedStatement[] {
+function leaveStatements(env: Env, userId: string, familyId?: string): Statement[] {
   const f = familyId ?? null
   return [
     env.DB.prepare(`UPDATE members SET role = 'admin' WHERE user_id <> ?1 AND (?2 IS NULL OR family_id = ?2)
