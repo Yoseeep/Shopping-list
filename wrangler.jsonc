@@ -12,6 +12,6 @@
     { "name": "AUTH_LIMIT", "namespace_id": "7101", "simple": { "limit": 20, "period": 60 } },
     { "name": "USER_LIMIT", "namespace_id": "7102", "simple": { "limit": 120, "period": 60 } }
   ],
-  "vars": { "GOOGLE_CLIENT_ID": "" },
+  "vars": { "GOOGLE_CLIENT_ID": "299230312819-lpks7hei2vnefeo6doietj1er5q97fu0.apps.googleusercontent.com" },
   "triggers": { "crons": ["*/30 * * * *"] }
 }
