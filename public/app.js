@@ -43,14 +43,6 @@ setText(textSize)
 // Order of the list, also kept on this device only. Empty is the usual one: as things are found in the shop.
 let order = memo.get('order') ?? ''
 const setOrder = v => { order = v; memo.set('order', v) }
-// Theme, also kept on this device only.
-let theme = memo.get('theme') === 'apple' ? 'apple' : '', chosen = memo.get('theme') !== null
-const showTheme = v => {
-  theme = v; document.documentElement.dataset.theme = v
-  document.querySelectorAll('meta[name=theme-color]').forEach((m, dark) => { m.content = (v ? ['#f2f2f7', '#000000'] : ['#f2f3f7', '#131419'])[dark] })
-}
-showTheme(theme)
-const setTheme = v => { showTheme(v); chosen = true; memo.set('theme', v) }
 
 let user = null, families = [], fam = null, S = null, view = 'person', store = memo.get('store') ?? 'Mercadona'
 const SHOPS = [['', 'Mercadona'], ['a', 'Aldi'], ['j', 'El Jamón'], ['l', 'Lidl'], ['c', 'Carrefour'], ['m', 'MAS']] // the letter starts the ids of its products
@@ -268,7 +260,6 @@ async function boot(open) {
   const k = kept.unpack(read('list'))
   if (k?.user.id === user.id) useRows(k); else memo.del('list')
   fam = families.find(f => f.id === (open ?? memo.get('fam'))) ?? families[0] ?? null
-  if (!fam && !chosen) await chooseTheme()
   if (!fam) { stop(); S = null; showFirst() } else try { await openFamily(fam.id) } catch (e) { if ((e.offline || e.status >= 500) && k?.fam.id === fam.id && openKept()) return; throw e }
   loadCatalog()
   await askInvite()
@@ -417,21 +408,19 @@ async function less(p) {
 function render() {
   const focus = document.activeElement?.id
   const open = S.items.filter(i => !i.doneAt), done = S.items.filter(i => i.doneAt)
-  const tab = (id, label) => h('button', { id: 'tab-' + id, 'aria-pressed': String(view === id), onclick: () => { view = id; render(); scrollTo(0, 0) } }, theme ? icon(id) : '', h('span', {}, label))
+  const tab = (id, label) => h('button', { id: 'tab-' + id, 'aria-pressed': String(view === id), onclick: () => { view = id; render(); scrollTo(0, 0) } }, icon(id), h('span', {}, label))
   let body
   if (!open.length) body = h('div', { class: 'empty' }, h('div', { class: 'badge' }, icon('check')), h('h2', {}, 'No falta nada'), h('p', {}, S.products.length ? 'Toca «Añadir» y elige entre lo que ya habéis comprado otras veces.' : 'Añade lo primero. La próxima vez estará aquí para ponerlo con un toque.'))
   else if (view === 'person') body = people().map(m => block(m.id === user.id ? `${m.name}\u00a0(tú)` : m.name, open.filter(i => i.userId === m.id), undefined,
     m.id === user.id && h('button', { class: 'link', id: 'edit', 'aria-pressed': String(editing), onclick: () => { if (!editing && offline) return online()(); editing = !editing; render() } }, editing ? 'Hecho' : 'Editar')))
   else body = storeView(open)
   $('app').replaceChildren(
-    h('header', { class: 'top col' }, h('div', { class: 'bar' }, h('div', {}, h('h1', {}, fam.name), theme && open.length ? h('p', {}, open.length === 1 ? 'Falta 1 cosa' : `Faltan ${open.length} cosas`) : ''),
+    h('header', { class: 'top col' }, h('div', { class: 'bar' }, h('div', {}, h('h1', {}, fam.name), open.length ? h('p', {}, open.length === 1 ? 'Falta 1 cosa' : `Faltan ${open.length} cosas`) : ''),
       h('button', { id: 'group', onclick: online(openGroup), 'aria-label': `Grupo ${fam.name}: personas y ajustes` }, people().slice(0, 4).map(face), S.members.length > 1 ? '' : h('span', { class: 'link' }, 'Invitar'), icon('more')))),
     offlineNotice() || installNotice(),
-    theme ? '' : h('div', { class: 'stick col' }, h('nav', { class: 'tabs', 'aria-label': 'Ver la lista' }, tab('person', 'Por persona'), tab('store', 'Por súper'))),
     h('main', { class: 'list col' }, body, block('Comprado hace poco', done)),
-    h('div', { class: 'dock' }, h('div', { class: 'col' }, theme
-      ? [h('nav', { class: 'tabs glass', 'aria-label': 'Ver la lista' }, tab('person', 'Personas'), tab('store', 'Súper')), h('button', { id: 'plus', onclick: online(openAdd) }, icon('plus'), h('span', {}, 'Añadir'))]
-      : h('button', { id: 'plus', onclick: online(openAdd) }, h('span', {}, 'Añadir algo…'), h('i', {}, icon('plus'))))))
+    h('div', { class: 'dock' }, h('div', { class: 'col' },
+      h('nav', { class: 'tabs glass', 'aria-label': 'Ver la lista' }, tab('person', 'Personas'), tab('store', 'Súper')), h('button', { id: 'plus', onclick: online(openAdd) }, icon('plus'), h('span', {}, 'Añadir')))))
   if (focus && !document.querySelector('dialog[open]')) $(focus)?.focus({ preventScroll: true })
 }
 function storeView(open) {
@@ -608,19 +597,6 @@ function askText(label, value, max, button, fn) {
 
 /* ---------- Groups ---------- */
 const newGroup = () => askText('¿Cómo se llama el grupo?', '', 40, 'Crear', async name => { const { id } = await api('POST', 'families', { name }); $('sheet').close(); await boot(id) })
-/** Asked once, to people who have just created their account. */
-function chooseTheme() {
-  const mini = look => h('span', { class: 'mini ' + look, 'aria-hidden': 'true' }, h('i', { class: 'title' }), h('i', { class: 'block' }, h('i'), h('i'), h('i')), h('i', { class: 'foot' }, h('i')))
-  return new Promise(done => {
-    const box = h('div', { class: 'looks', role: 'group', 'aria-label': 'Tema' })
-    const draw = () => box.replaceChildren(...[['', 'Morado', 'purple'], ['apple', 'Estilo Apple', 'blue']].map(([v, label, look]) =>
-      h('button', { id: 'look-' + look, 'aria-pressed': String(theme === v), onclick: () => { showTheme(v); draw(); $('look-' + look).focus() } }, mini(look), h('span', { class: 'pick' }, icon('check'), h('span', {}, label)))))
-    draw()
-    $('app').replaceChildren(h('main', { class: 'login' }, h('div', {}, h('h1', {}, '¿Qué tema te gusta más?'), h('p', {}, 'Los dos tienen lo mismo. Solo cambia el aspecto, y solo en este dispositivo.'), box,
-      h('button', { class: 'btn wide', onclick: () => { setTheme(theme); done() } }, 'Continuar'),
-      h('p', { class: 'muted' }, 'Podrás cambiarlo cuando quieras en los ajustes: toca el círculo con tu inicial, arriba a la derecha.'))))
-  })
-}
 function showFirst() {
   $('app').replaceChildren(h('main', { class: 'login' }, h('div', {}, demo(), h('h1', {}, `Hola, ${user.name}`),
     h('p', {}, 'Crea un grupo para tu casa e invita a los demás. Si ya te han invitado, abre el enlace que te mandaron.'),
@@ -630,12 +606,12 @@ function showFirst() {
 async function leave(path, body = {}, method = 'POST') {
   await api(method, path, method === 'POST' ? body : undefined)
   forget(); keepApp()
-  setText(textSize); setOrder(order); if (chosen) setTheme(theme) // signing out clears what the browser kept
+  setText(textSize); setOrder(order) // signing out clears what the browser kept
   stop(); user = null; S = null; fam = null; globalThis.google?.accounts.id.disableAutoSelect(); await showLogin()
 }
 /** A setting with a few choices side by side; it applies at once. */
 function picker(title, choices, now, set) {
-  const box = h('div', { class: 'size' + ({ 2: ' two', 4: ' four' }[choices.length] ?? ''), role: 'group', 'aria-label': title })
+  const box = h('div', { class: 'size' + (choices.length === 4 ? ' four' : ''), role: 'group', 'aria-label': title })
   const draw = () => box.replaceChildren(...choices.map(([v, label]) =>
     h('button', { 'aria-pressed': String(now() === v), onclick: () => { set(v); draw(); box.querySelector('[aria-pressed=true]').focus() } }, label)))
   draw()
@@ -666,7 +642,6 @@ async function openGroup() {
     h('div', { class: 'rows' }, families.map(f => h('div', { class: 'row' }, h('span', {}, f.name), f.id === fam.id ? h('span', { class: 'muted' }, 'Abierto') : h('button', { class: 'link', onclick: act(async () => { await openFamily(f.id); $('sheet').close() }) }, 'Abrir'))),
       h('div', { class: 'row' }, h('button', { class: 'link', onclick: newGroup }, 'Crear otro grupo'))),
     picker('Orden de la lista', [['', 'Como en la tienda'], ['new', 'Lo último, arriba'], ['old', 'Lo último, abajo'], ['name', 'Alfabético']], () => order, v => { setOrder(v); render() }),
-    picker('Tema', [['', 'Morado'], ['apple', 'Estilo Apple']], () => theme, v => { setTheme(v); render(); refit() }),
     picker('Tamaño de la letra', [['', 'Normal'], ['l', 'Grande'], ['xl', 'Muy grande']], () => textSize, v => { setText(v); refit() }),
     h('div', { class: 'menu' },
       installed() ? '' : h('button', { class: 'link', onclick: act(install) }, 'Instalar la app en el móvil'),

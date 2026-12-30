@@ -1,4 +1,4 @@
-// Opens every screen in both themes, three text sizes and three phone widths, and reports text that wraps badly:
+// Opens every screen in light and dark, three text sizes and three phone widths, and reports text that wraps badly:
 // a word alone on the last line, a word cut in two, or a page wider than the phone. Leaves screenshots in tmp/.
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
@@ -35,9 +35,9 @@ try{
   return out})
  const found=new Map(),bad=(k,l)=>l.forEach(x=>{const m=found.get(x)??[];m.push(k);found.set(x,m)})
  const js=(g,fn,...z)=>g.evaluate(fn,...z),click=(g,q)=>g.$eval(q,x=>x.click())
- const tour=async(g,T,Z,W)=>{const k=`${T||'morado'}/${Z||'n'}/${W}`,pic=q=>W===390?g.screenshot({path:`tmp/t-${T||'morado'}-${Z||'n'}-${q}.png`}):0
+ const tour=async(g,T,Z,W)=>{const k=`${T}/${Z||'n'}/${W}`,pic=q=>W===390?g.screenshot({path:`tmp/t-${T}-${Z||'n'}-${q}.png`}):0
   await g.setViewport({width:W,height:844,deviceScaleFactor:W===390?2:1,isMobile:true,hasTouch:true})
-  await js(g,(T,Z)=>{localStorage.setItem('theme',T);localStorage.setItem('text',Z)},T,Z);await g.reload();await g.waitForSelector('.item');await wait(700)
+  await js(g,Z=>localStorage.setItem('text',Z),Z);await g.reload();await g.waitForSelector('.item');await wait(700)
   bad(k+' lista',await audit(g));await pic('lista')
   await click(g,'#edit');await wait(60);bad(k+' editar',await audit(g));await pic('editar');await click(g,'#edit')
   await g.waitForNetworkIdle({idleTime:300});await g.setOfflineMode(true);await wait(200);await js(g,()=>dispatchEvent(new Event('offline')));await g.waitForSelector('#offline');bad(k+' sin cobertura',await audit(g));await pic('sin-cobertura');await click(g,'#plus');await wait(60);bad(k+' aviso',await g.evaluate(()=>{const e=document.querySelector('#toast.on span'),r=document.createRange(),t=e.firstChild,i=t.data.search(/\S+$/);r.setStart(t,i);r.setEnd(t,t.length);const y=r.getBoundingClientRect().top;r.setStart(t,Math.max(0,t.data.slice(0,i-1).search(/\S+$/)));r.setEnd(t,i-1);return Math.abs(r.getBoundingClientRect().top-y)>6?['SUELTA '+t.data]:[]}));await g.setOfflineMode(false);await js(g,()=>dispatchEvent(new Event('online')));await g.waitForFunction(()=>!document.querySelector('#offline'))
@@ -46,11 +46,8 @@ try{
   await click(g,'.aisle');await wait(120);bad(k+' sección',await audit(g));await g.type('#add input','leche');await wait(120);bad(k+' buscar',await audit(g));await pic('buscar');await js(g,()=>document.querySelector('#add').close())
   await click(g,'.item .body');await wait(400);bad(k+' ficha',await audit(g));await pic('ficha');await click(g,'#sheet .round');await wait(50)
   await click(g,'#group');await wait(450);bad(k+' ajustes',await audit(g));await js(g,()=>document.querySelector('.size').scrollIntoView({block:'center'}));await pic('ajustes');await click(g,'#sheet .round')}
- await Promise.all([[a,''],[n,'apple']].map(async([g,T])=>{for(const Z of ['','l','xl'])for(const W of [390,360,412])await tour(g,T,Z,W)}))
- const e=await open(P[2]);for(const W of [360,390]){await e.setViewport({width:W,height:844,deviceScaleFactor:2,isMobile:true,hasTouch:true});await e.goto(U);await e.waitForSelector('.looks');await wait(200);bad('bienvenida/'+W,await audit(e))}
- await e.screenshot({path:'tmp/t-elegir-1.png'});await click(e,'#look-blue');await wait(150);await e.screenshot({path:'tmp/t-elegir-2.png'});bad('bienvenida azul',await audit(e))
- await e.evaluate(()=>[...document.querySelectorAll('.btn')].find(x=>x.textContent==='Continuar').click());await wait(200);bad('primer grupo',await audit(e));await e.reload();await wait(700)
- console.log('no vuelve a preguntar:',!(await e.$('.looks')),'tema:',await e.evaluate(()=>document.documentElement.dataset.theme),'quien ya tenía grupo no lo ve:',!(await a.$('.looks')))
+ await Promise.all([[a,'claro'],[n,'oscuro']].map(async([g,T])=>{for(const Z of ['','l','xl'])for(const W of [390,360,412])await tour(g,T,Z,W)}))
+ const e=await open(P[2]);for(const W of [360,390]){await e.setViewport({width:W,height:844,deviceScaleFactor:2,isMobile:true,hasTouch:true});await e.goto(U);await e.waitForSelector('.login .btn');await wait(200);bad('primer grupo/'+W,await audit(e))}await e.screenshot({path:'tmp/t-primer-grupo.png'})
  for(const [x,m] of found)console.log(x,'|',m.length,m.slice(0,2).join('; '))
  console.log('revisado:',18,'combinaciones')
 }catch(e){console.log('FALLO',e)}finally{console.log(err);await b.close();process.kill(-srv.pid)}
