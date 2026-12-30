@@ -1,0 +1,22 @@
+{
+  "name": "lista-compra",
+  "version": "1.0.0",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "tsc -p .",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261227.1",
+    "esbuild": "^0.28.2",
+    "miniflare4": "npm:miniflare@^4.20260730.0",
+    "puppeteer-core": "^26.3.0",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
+  },
+  "private": true
+}

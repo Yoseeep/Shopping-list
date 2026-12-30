@@ -1,0 +1,83 @@
+export interface Limiter { limit(o: { key: string }): Promise<{ success: boolean }> }
+export interface Env {
+  DB: D1Database; ASSETS: Fetcher; AUTH_LIMIT: Limiter; USER_LIMIT: Limiter; GOOGLE_CLIENT_ID: string;
+}
+export interface User { id: string; name: string }
+
+export class HttpError extends Error {
+  constructor(public status: number, message: string) { super(message) }
+}
+
+const HEADERS = {
+  'cache-control': 'no-store',
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+  'cross-origin-resource-policy': 'same-origin',
+  'referrer-policy': 'no-referrer',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'x-content-type-options': 'nosniff',
+}
+
+export function reply(body: BodyInit | null, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(body, { status, headers: { ...HEADERS, ...headers } })
+}
+export function json(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return reply(JSON.stringify(data), status, { 'content-type': 'application/json; charset=utf-8', ...headers })
+}
+
+/** Reads a body without ever buffering more than `max` bytes. */
+export async function readBytes(req: Request, max: number): Promise<Uint8Array> {
+  if (Number(req.headers.get('content-length') ?? 0) > max) throw new HttpError(413, 'Es demasiado grande.')
+  const parts: Uint8Array[] = []
+  let size = 0
+  if (req.body) {
+    const reader = req.body.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > max) { await reader.cancel(); throw new HttpError(413, 'Es demasiado grande.') }
+      parts.push(value)
+    }
+  }
+  const out = new Uint8Array(size)
+  let at = 0
+  for (const p of parts) { out.set(p, at); at += p.byteLength }
+  return out
+}
+
+export async function readJson(req: Request): Promise<Record<string, unknown>> {
+  if (!/^application\/json\b/i.test(req.headers.get('content-type') ?? '')) throw new HttpError(415, 'Formato no admitido.')
+  let data: unknown
+  const bytes = await readBytes(req, 16_384)
+  try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) } catch { throw new HttpError(400, 'Petición no válida.') }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new HttpError(400, 'Petición no válida.')
+  return data as Record<string, unknown>
+}
+
+/** Cleans user text: no control, zero-width or direction-changing characters; single spaces. */
+export function text(value: unknown, label: string, max: number, required = true): string {
+  if (value === undefined || value === null) value = ''
+  if (typeof value !== 'string') throw new HttpError(400, `${label}: valor no válido.`)
+  const clean = value.normalize('NFC').replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ')
+    .replace(/[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, '').trim()
+  if (required && !clean) throw new HttpError(400, `${label}: no puede estar vacío.`)
+  if ([...clean].length > max) throw new HttpError(400, `${label}: máximo ${max} caracteres.`)
+  return clean
+}
+export function integer(value: unknown, label: string, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw new HttpError(400, `${label}: valor no válido.`)
+  return value
+}
+export const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+
+export function randomToken(): string {
+  const b = crypto.getRandomValues(new Uint8Array(32))
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')
+}
+export async function sha256(s: string): Promise<string> {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+export async function throttle(limiter: Limiter, key: string): Promise<void> {
+  if (!(await limiter.limit({ key })).success) throw new HttpError(429, 'Demasiados intentos. Espera un minuto.')
+}

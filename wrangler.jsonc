@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lista-compra",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*"], "not_found_handling": "404-page" },
+  "d1_databases": [{ "binding": "DB", "database_name": "lista-compra", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  "ratelimits": [
+    { "name": "AUTH_LIMIT", "namespace_id": "7101", "simple": { "limit": 20, "period": 60 } },
+    { "name": "USER_LIMIT", "namespace_id": "7102", "simple": { "limit": 120, "period": 60 } }
+  ],
+  "vars": { "GOOGLE_CLIENT_ID": "" },
+  "triggers": { "crons": ["*/30 * * * *"] }
+}

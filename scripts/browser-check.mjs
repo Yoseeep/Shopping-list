@@ -1,0 +1,47 @@
+// Local browser walk-through. Sessions are written straight into the LOCAL database; the app has no test login.
+import { execFileSync, spawn } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import puppeteer from 'puppeteer-core'
+const U = 'http://localhost:8799', log = (...a) => console.log(...a), wait = ms => new Promise(r => setTimeout(r, ms))
+const sql = s => execFileSync('npx', ['wrangler', 'd1', 'execute', 'lista-compra', '--local', '--command', s], { stdio: 'pipe' })
+const people = [['Marta', 'u1'], ['Ana <b>x</b>', 'u2']].map(([name, id]) => ({ name, id: id.padEnd(36, '0'), t: randomBytes(32).toString('base64url') }))
+sql(`DELETE FROM families; DELETE FROM users; ` + people.map(p => `INSERT INTO users VALUES('${p.id}','g${p.id}','${p.name}',1); INSERT INTO sessions VALUES('${createHash('sha256').update(p.t).digest('hex')}','${p.id}',${Date.now() + 9e8});`).join(' '))
+const srv = spawn('npx', ['wrangler', 'dev', '--port', '8799', '--var', 'GOOGLE_CLIENT_ID:test'], { stdio: 'pipe', detached: true })
+for (let i = 0; i < 60; i++) { try { await fetch(U); break } catch { await wait(500) } }
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] }), problems = []
+const open = async (p, dark) => {
+  const c = await b.createBrowserContext(), g = await c.newPage()
+  await g.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  if (dark) await g.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }])
+  g.on('pageerror', e => problems.push('pageerror ' + e.message)); g.on('console', m => { if (m.type() === 'error' && !/ERR_|accounts.google|imgix/.test(m.text() + m.location().url)) problems.push(m.text()) })
+  if (p) await c.setCookie({ name: '__Host-sid', value: p.t, domain: 'localhost', path: '/', secure: true, httpOnly: true, sameSite: 'Strict' })
+  return g
+}
+const shot = (g, n) => g.screenshot({ path: `tmp/${n}.png` })
+const tap = async (g, text, sel = 'button') => {
+  const h = await g.waitForFunction((t, s) => [...document.querySelectorAll(s)].filter(x => x.offsetParent && !x.disabled).find(x => x.textContent.trim() === t || x.textContent.trim().startsWith(t)), { timeout: 5000 }, text, sel).catch(() => { throw Error('no encuentro: ' + text) })
+  await h.asElement().evaluate(e => e.click()); await wait(350)
+}
+try {
+  const l = await open(); await l.goto(U); await wait(1500); await shot(l, '1-login')
+  const a = await open(people[0]); await a.goto(U); await tap(a, 'Crear mi grupo'); await a.type('#ask input', 'Casa'); await tap(a, 'Crear', '#ask button.btn:not(.plain)'); await wait(600); await shot(a, '2-empty')
+  await a.evaluate(() => { Object.defineProperty(navigator, 'share', { value: d => { window.shared = d.url } , configurable: true }) })
+  await tap(a, 'Casa'); await tap(a, 'Invitar a alguien'); await wait(500); await shot(a, '3-group')
+  const link = await a.evaluate(() => window.shared); await tap(a, 'Cerrar')
+  const n = await open(people[1], true); await n.goto(link); await wait(700); log('token fuera de la URL:', n.url() === U + '/'); await tap(n, 'Unirme'); await wait(700)
+  await tap(n, 'Añadir'); await n.type('#add input', 'champu'); await wait(300); await tap(n, 'Champú', '.card'); await n.evaluate(() => { const i = document.querySelector('#add input'); i.value = '' }); await n.type('#add input', '<img src=x onerror=alert(1)>'); await wait(200); await tap(n, 'Añadir «'); await tap(n, 'Listo')
+  await tap(a, 'Añadir'); await a.type('#add input', 'leche entera'); await wait(400); await shot(a, '4-search'); await tap(a, 'Leche entera', '.card')
+  await a.evaluate(() => { document.querySelector('#add input').value = '' }); await a.type('#add input', 'Café de la tienda'); await tap(a, 'Añadir «'); await tap(a, 'Poner foto y precio'); await wait(300)
+  await tap(a, '+ Lidl'); await a.type('#sheet .store input[inputmode=decimal]', '2,80'); await a.type('#sheet .store input', 'pasillo 3'); await tap(a, '+ MAS'); await wait(200)
+  const f = await a.$('#sheet input[type=file]'); await f.uploadFile('tmp/1-login.png'); await wait(1200); await shot(a, '5-product'); await tap(a, 'Guardar'); await wait(500); await tap(a, 'Listo')
+  await a.evaluate(() => dispatchEvent(new Event('focus'))); await wait(8500); await shot(a, '6-person')
+  await tap(a, 'Por súper'); await tap(a, 'Lidl', '.chips button'); log('en Lidl:', await a.$$eval('main section:first-of-type .item', x => x.length)); await shot(a, '7-store')
+  await tap(a, 'Por persona'); await a.evaluate(() => document.querySelector('.tick').click()); await wait(500); await shot(a, '8-bought'); await tap(a, 'Deshacer'); await wait(500)
+  log('comprado tras deshacer:', await a.$$eval('.item.done', x => x.length))
+  await tap(a, 'Añadir'); await shot(a, '9-history'); await tap(a, 'Listo')
+  await wait(8000); await shot(n, '10-dark'); await tap(n, 'Por súper'); await tap(n, 'Mercadona', '.chips button'); await shot(n, '11-dark-store')
+  log('ancho extra:', await a.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'img inyectada:', await a.$$eval('img[src="x"]', x => x.length))
+  const w = await open(); await w.setViewport({ width: 390, height: 844 }); await w.goto(U + '/privacidad'); await shot(w, '12-privacy')
+} catch (e) { log('FALLO', e.message); for (const [i, p] of (await b.pages()).entries()) await shot(p, 'fail' + i) } finally {
+  log('errores:', problems); await b.close(); process.kill(-srv.pid)
+}

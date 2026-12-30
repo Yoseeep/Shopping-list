@@ -1,0 +1,2 @@
+{ "name": "Lista de la compra", "short_name": "La compra", "lang": "es", "start_url": "/", "display": "standalone", "background_color": "#43214f", "theme_color": "#43214f",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }
