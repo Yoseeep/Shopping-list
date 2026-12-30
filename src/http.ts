@@ -70,6 +70,23 @@ export async function readJson(req: Request): Promise<Record<string, unknown>> {
   return data as Record<string, unknown>
 }
 
+function sniff(b: Uint8Array): string | null {
+  const s = (i: number, n: number) => String.fromCharCode(...b.subarray(i, i + n))
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg'
+  if (s(0, 8) === '\x89PNG\r\n\x1a\n') return 'image/png'
+  if (s(0, 4) === 'RIFF' && s(8, 4) === 'WEBP') return 'image/webp'
+  return null
+}
+/** Reads an uploaded photo. What it is comes from its bytes, never from what the browser says. */
+export async function readPhoto(req: Request, max: number): Promise<{ bytes: Uint8Array; mime: string }> {
+  const bytes = await readBytes(req, max), mime = sniff(bytes)
+  if (!mime) throw new HttpError(415, 'La foto tiene que ser JPG, PNG o WebP.')
+  return { bytes, mime }
+}
+export function photoReply(p: { mime: string; data: ArrayBuffer }): Response {
+  return reply(new Uint8Array(p.data), 200, { 'content-type': p.mime, 'content-disposition': 'inline; filename="foto"', 'cache-control': 'private, max-age=86400' })
+}
+
 /** Cleans user text: no control, zero-width or direction-changing characters; single spaces. */
 export function text(value: unknown, label: string, max: number, required = true): string {
   if (value === undefined || value === null) value = ''

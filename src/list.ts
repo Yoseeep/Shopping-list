@@ -1,6 +1,6 @@
 import { CATALOG_ID, shopOf } from './shops'
 import { bump, Member } from './families'
-import { Env, HttpError, Statement, User, integer, json, norm, readBytes, readJson, reply, text } from './http'
+import { Env, HttpError, Statement, User, integer, json, norm, photoReply, readJson, readPhoto, reply, text } from './http'
 
 const DAY = 86_400_000
 const MAX_PRODUCTS = 1500, MAX_OPEN = 300, MAX_PHOTOS = 300, MAX_STORES = 15, MAX_PHOTO_BYTES = 200_000
@@ -10,7 +10,9 @@ const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{3
 export async function state(url: URL, env: Env, f: string, m: Member, user: User): Promise<Response> {
   if (Number(url.searchParams.get('rev')) === m.rev) return json({ rev: m.rev, same: true })
   const [members, products, prices, items] = await env.DB.batch([
-    env.DB.prepare('SELECT u.id, u.name, m.role FROM members m JOIN users u ON u.id = m.user_id WHERE m.family_id = ? ORDER BY m.joined_at').bind(f),
+    env.DB.prepare(`SELECT u.id, m.role, COALESCE(p.name, u.name) AS name, COALESCE(p.emoji, '') AS emoji, p.photo_id AS photoId, o.name AS setName, o.face AS setFace
+      FROM members m JOIN users u ON u.id = m.user_id LEFT JOIN profiles p ON p.family_id = m.family_id AND p.user_id = u.id
+      LEFT JOIN overrides o ON o.family_id = m.family_id AND o.user_id = u.id WHERE m.family_id = ? ORDER BY m.joined_at`).bind(f),
     env.DB.prepare(`SELECT id, name, detail, note, catalog_id AS catalogId, catalog_photo AS catalogPhoto, photo_id AS photoId, times, last_used AS lastUsed
       FROM products WHERE family_id = ? ORDER BY times DESC, last_used DESC`).bind(f),
     env.DB.prepare('SELECT p.product_id AS productId, p.store, p.cents, p.place, p.updated_at AS at FROM products x JOIN prices p ON p.product_id = x.id WHERE x.family_id = ? ORDER BY p.store').bind(f),
@@ -18,7 +20,12 @@ export async function state(url: URL, env: Env, f: string, m: Member, user: User
       FROM items WHERE family_id = ?1 AND done_at IS NULL
       UNION ALL SELECT id, product_id, user_id, qty, added_at, done_at, done_by FROM items WHERE family_id = ?1 AND done_at > ?2 ORDER BY added_at`).bind(f, Date.now() - DAY),
   ])
-  return json({ rev: m.rev, name: m.name, role: m.role, me: user.id, members: members.results, products: products.results, prices: prices.results, items: items.results })
+  // What the admin has put wins. Only that person also gets what they chose, and only they and the admin know that it was changed.
+  const people = members.results.map(({ name, emoji, photoId, setName, setFace, ...p }) => ({
+    ...p, name: setName ?? name, emoji: setFace ?? emoji, photoId: setFace === null ? photoId : null,
+    ...(m.role === 'admin' || p.id === user.id ? { setName, setFace } : {}), ...(p.id === user.id ? { own: { name, emoji, photoId } } : {}),
+  }))
+  return json({ rev: m.rev, name: m.name, role: m.role, me: user.id, members: people, products: products.results, prices: prices.results, items: items.results })
 }
 
 export async function addItem(req: Request, env: Env, f: string, user: User): Promise<Response> {
@@ -146,16 +153,8 @@ export async function setPrice(req: Request, env: Env, f: string, id: string): P
   return json({ ok: true })
 }
 
-function sniff(b: Uint8Array): string | null {
-  const s = (i: number, n: number) => String.fromCharCode(...b.subarray(i, i + n))
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg'
-  if (s(0, 8) === '\x89PNG\r\n\x1a\n') return 'image/png'
-  if (s(0, 4) === 'RIFF' && s(8, 4) === 'WEBP') return 'image/webp'
-  return null
-}
 export async function addPhoto(req: Request, env: Env, f: string): Promise<Response> {
-  const bytes = await readBytes(req, MAX_PHOTO_BYTES), mime = sniff(bytes)
-  if (!mime) throw new HttpError(415, 'La foto tiene que ser JPG, PNG o WebP.')
+  const { bytes, mime } = await readPhoto(req, MAX_PHOTO_BYTES)
   const id = crypto.randomUUID()
   const r = await env.DB.prepare('INSERT INTO photos (id, family_id, mime, data, created_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM photos WHERE family_id = ?2) < ?6')
     .bind(id, f, mime, bytes.buffer as ArrayBuffer, Date.now(), MAX_PHOTOS).run()
@@ -165,5 +164,5 @@ export async function addPhoto(req: Request, env: Env, f: string): Promise<Respo
 export async function getPhoto(env: Env, f: string, id: string): Promise<Response> {
   const p = await env.DB.prepare('SELECT mime, data FROM photos WHERE id = ? AND family_id = ?').bind(id, f).first<{ mime: string; data: ArrayBuffer }>()
   if (!p) throw missing()
-  return reply(new Uint8Array(p.data), 200, { 'content-type': p.mime, 'content-disposition': 'inline; filename="foto"', 'cache-control': 'private, max-age=86400' })
+  return photoReply(p)
 }

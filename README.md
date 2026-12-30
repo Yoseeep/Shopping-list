@@ -7,6 +7,7 @@ Lista compartida por grupos, con historial para no volver a escribir lo mismo, f
 - Se publica solo al importar el repositorio en Cloudflare con el nombre `shopping-list`. Las tablas y el catálogo se crean al abrir la app por primera vez.
 - Sin cobertura se abre, enseña lo que falta por comprar y deja marcarlo. `public/sw.js` guarda los archivos de la app (si `app.js` importa uno nuevo, hay que añadirlo a `FILES`) y `public/offline.js`, la lista y lo marcado sin enviar. `node scripts/offline-check.mjs` lo prueba cortando la conexión.
 - La lista sale en el orden en que se recorre la tienda (`public/aisles.js`): manda la sección del catálogo y, sin ella, las palabras del nombre. En los ajustes cada persona puede elegir otro orden, que se guarda en su móvil.
+- En cada grupo, cada persona tiene su apodo y su foto, dibujo o inicial (tabla `profiles`). Quien administra puede poner otro nombre u otro dibujo a alguien (tabla `overrides`): vale solo en su grupo y manda sobre lo que esa persona ponga después.
 - Se instala desde el navegador (`public/manifest.webmanifest` y los `icon-*.png`, hechos a partir de `icon.svg`). El aviso «Instalar» sale en el móvil al entrar y también está en los ajustes del grupo.
 
 Los productos de Mercadona vienen de [datania/mercadona-catalog](https://github.com/datania/mercadona-catalog) (MIT). Las fotos y las marcas son de sus dueños. Proyecto sin relación con ningún supermercado.

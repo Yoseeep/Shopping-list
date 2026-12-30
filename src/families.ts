@@ -1,8 +1,9 @@
 import { signedOut } from './auth'
-import { Env, HttpError, Statement, User, json, randomToken, readJson, reply, sha256, text } from './http'
+import { Env, HttpError, Statement, User, json, photoReply, randomToken, readJson, readPhoto, reply, sha256, text } from './http'
 
 const INVITE_MS = 7 * 86_400_000
-const MAX_MEMBERS = 20, MAX_FAMILIES = 10, MAX_INVITES = 10
+const MAX_MEMBERS = 20, MAX_FAMILIES = 10, MAX_INVITES = 10, MAX_FACE_BYTES = 100_000
+const EMOJI = /^\p{RGI_Emoji}$/v
 const gone = () => new HttpError(410, 'La invitación no existe, ha caducado o se ha anulado. Pide otra.')
 
 export interface Member { role: 'admin' | 'member'; rev: number; name: string }
@@ -23,13 +24,51 @@ export async function me(env: Env, user: User): Promise<Response> {
   return json({ user, families: results })
 }
 
-export async function renameMe(req: Request, env: Env, user: User): Promise<Response> {
-  const name = text((await readJson(req)).name, 'Nombre', 30)
+/** One emoji, or nothing for the initial of the name. */
+function emojiOf(v: unknown): string {
+  if (typeof v !== 'string' || (v && !EMOJI.test(v))) throw new HttpError(400, 'Dibujo no válido.')
+  return v
+}
+
+/** The admin puts another name or face to someone, only in this group. It stays whatever that person changes later. */
+export async function setMember(req: Request, env: Env, familyId: string, targetId: string): Promise<Response> {
+  const body = await readJson(req)
+  const name = body.name === null ? null : text(body.name, 'Nombre', 30), face = body.face === null ? null : emojiOf(body.face)
+  if (!await env.DB.prepare('SELECT 1 FROM members WHERE family_id = ? AND user_id = ?').bind(familyId, targetId).first()) throw new HttpError(404, 'No existe.')
   await env.DB.batch([
-    env.DB.prepare('UPDATE users SET name = ? WHERE id = ?').bind(name, user.id),
-    env.DB.prepare('UPDATE families SET rev = rev + 1 WHERE id IN (SELECT family_id FROM members WHERE user_id = ?)').bind(user.id),
+    name === null && face === null ? env.DB.prepare('DELETE FROM overrides WHERE family_id = ? AND user_id = ?').bind(familyId, targetId)
+      : env.DB.prepare('INSERT OR REPLACE INTO overrides (family_id, user_id, name, face) VALUES (?,?,?,?)').bind(familyId, targetId, name, face),
+    bump(env, familyId),
   ])
   return json({ ok: true })
+}
+
+const saveProfile = 'INSERT INTO profiles (family_id, user_id, name, emoji, photo_id, mime, data) VALUES (?,?,?,?,?,?,?) ON CONFLICT(family_id, user_id) DO UPDATE SET '
+const FACE = 'emoji = excluded.emoji, photo_id = excluded.photo_id, mime = excluded.mime, data = excluded.data'
+
+/** Changes your name, your emoji or both, only in this group. Choosing an emoji, or none, deletes the photo. */
+export async function changeProfile(req: Request, env: Env, familyId: string, user: User): Promise<Response> {
+  const body = await readJson(req), work: Statement[] = []
+  if (body.name !== undefined) work.push(env.DB.prepare(saveProfile + 'name = excluded.name').bind(familyId, user.id, text(body.name, 'Nombre', 30), '', null, null, null))
+  if (body.emoji !== undefined) work.push(env.DB.prepare(saveProfile + FACE).bind(familyId, user.id, null, emojiOf(body.emoji), null, null, null))
+  if (!work.length) throw new HttpError(400, 'Petición no válida.')
+  await env.DB.batch([...work, bump(env, familyId)])
+  return json({ ok: true })
+}
+
+/** One photo per person and group: the new one takes the place of the old one, under a new id so that no phone shows the old one. */
+export async function setPhoto(req: Request, env: Env, familyId: string, user: User): Promise<Response> {
+  const { bytes, mime } = await readPhoto(req, MAX_FACE_BYTES), id = crypto.randomUUID()
+  await env.DB.batch([env.DB.prepare(saveProfile + FACE).bind(familyId, user.id, null, '', id, mime, bytes.buffer as ArrayBuffer), bump(env, familyId)])
+  return json({ id })
+}
+/** Only for the people of this group, and not where the admin has put something else. Its owner always sees it. */
+export async function getFace(env: Env, familyId: string, id: string, user: User): Promise<Response> {
+  const p = await env.DB.prepare(`SELECT mime, data FROM profiles p WHERE photo_id = ?1 AND family_id = ?2
+    AND (user_id = ?3 OR NOT EXISTS (SELECT 1 FROM overrides o WHERE o.family_id = ?2 AND o.user_id = p.user_id AND o.face IS NOT NULL))`)
+    .bind(id, familyId, user.id).first<{ mime: string; data: ArrayBuffer }>()
+  if (!p) throw new HttpError(404, 'No existe.')
+  return photoReply(p)
 }
 
 /** Takes someone out of a group (or all): hands over the admin role, deletes groups left empty. */
@@ -101,8 +140,9 @@ export async function revokeInvite(env: Env, familyId: string, id: string): Prom
 async function findInvite(req: Request, env: Env) {
   const { token } = await readJson(req)
   if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) throw gone()
-  const row = await env.DB.prepare(`SELECT i.id, i.family_id AS familyId, f.name, u.name AS by FROM invites i
+  const row = await env.DB.prepare(`SELECT i.id, i.family_id AS familyId, f.name, COALESCE(o.name, p.name, u.name) AS by FROM invites i
     JOIN families f ON f.id = i.family_id JOIN users u ON u.id = i.created_by
+    LEFT JOIN profiles p ON p.family_id = i.family_id AND p.user_id = u.id LEFT JOIN overrides o ON o.family_id = i.family_id AND o.user_id = u.id
     WHERE i.token_hash = ? AND i.expires_at > ? AND i.uses < i.max_uses`).bind(await sha256(token), Date.now())
     .first<{ id: string; familyId: string; name: string; by: string }>()
   if (!row) throw gone()
