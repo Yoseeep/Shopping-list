@@ -192,7 +192,8 @@ label>input,label>textarea{margin-top:5px;color:var(--ink);font-size:calc(16px*v
 .size [aria-pressed=true]{background:light-dark(#fff,#41444f);color:var(--ink);box-shadow:0 1px 3px #0000001f}
 .size.two{grid-template-columns:1fr 1fr}.size.two button{font-size:calc(16px*min(var(--t),1.15));display:flex;align-items:center;justify-content:center;gap:9px}
 .size.two button::before{content:"";width:17px;height:17px;border-radius:50%;background:#6a4bdc}.size.two button:nth-child(2)::before{background:#0a84ff}
-.size:not(.two) button:nth-child(1){font-size:16px}.size:not(.two) button:nth-child(2){font-size:19px}.size button:nth-child(3){font-size:22px}
+.size:not(.two,.four) button:nth-child(1){font-size:16px}.size:not(.two,.four) button:nth-child(2){font-size:19px}.size:not(.four) button:nth-child(3){font-size:22px}
+.size.four{grid-template-columns:1fr 1fr}.size.four button{font-size:calc(16px*min(var(--t),1.15))}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
 .actions .btn{flex:1}
 .pad>.btn+.muted{padding:9px 8px 0;text-align:center}

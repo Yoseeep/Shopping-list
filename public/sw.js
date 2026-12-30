@@ -1,6 +1,6 @@
 // Lets the app open without coverage. It keeps the files of the app and nothing else: no photos, no answers of the server.
 const CACHE = 'app'
-const FILES = ['/', '/app.js', '/offline.js', '/draw.js', '/style.css', '/figtree.woff2', '/inter.woff2']
+const FILES = ['/', '/app.js', '/offline.js', '/draw.js', '/aisles.js', '/style.css', '/figtree.woff2', '/inter.woff2']
 const PATIENCE = 3000 // inside a shop the network often neither works nor fails
 let badUntil = 0
 

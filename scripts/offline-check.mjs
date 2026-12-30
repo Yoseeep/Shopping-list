@@ -45,9 +45,12 @@ try {
   ok('la lista se ve con cobertura', (await see(a)).open.length === 4, (await see(a)).text.slice(0, 200)); if (failed) throw Error('sin lista no se puede seguir')
   const online = await a.evaluate(() => [...document.querySelectorAll('.item:not(.done) .price')].map(x => x.textContent).join('|'))
 
+  const order = (await see(a)).open.join('|')
+
   mode = 'cut'; await a.reload().catch(() => {}); ok('abre sin cobertura', await until(a, s => s.open.length === 4)); let s = await see(a)
   ok('avisa de que no hay cobertura', s.band.includes('Sin cobertura'), s.band); ok('no guarda lo ya comprado', !s.done.length)
   ok('mismos precios que con cobertura', await a.evaluate(() => [...document.querySelectorAll('.item:not(.done) .price')].map(x => x.textContent).join('|')) === online, online)
+  ok('mismo orden que con cobertura', s.open.join('|') === order, order)
   await a.screenshot({ path: 'tmp/off-1.png' })
   await a.click('#plus'); await wait(200); s = await see(a); ok('añadir avisa', s.toast.includes('cobertura') && !await a.$('dialog[open]'), s.toast); await a.screenshot({ path: 'tmp/off-2.png' })
   await a.click('.item .body'); await wait(200); ok('la ficha avisa', !await a.$('dialog[open]')); await a.click('#group'); await wait(200); ok('el grupo avisa', !await a.$('dialog[open]'))

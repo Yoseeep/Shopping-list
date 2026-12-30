@@ -1,5 +1,6 @@
 import { draw, known as drawable } from './draw.js'
 import * as kept from './offline.js'
+import { sorter } from './aisles.js'
 // Every piece of user text reaches the page through h(), which only ever creates text nodes.
 const $ = id => document.getElementById(id)
 function h(tag, props, ...kids) {
@@ -39,6 +40,9 @@ const memo = { get: k => { try { return localStorage.getItem(k) } catch { return
 let textSize = memo.get('text') ?? ''
 const setText = v => { textSize = v; memo.set('text', v); document.documentElement.dataset.text = v }
 setText(textSize)
+// Order of the list, also kept on this device only. Empty is the usual one: as things are found in the shop.
+let order = memo.get('order') ?? ''
+const setOrder = v => { order = v; memo.set('order', v) }
 // Theme, also kept on this device only.
 let theme = memo.get('theme') === 'apple' ? 'apple' : '', chosen = memo.get('theme') !== null
 const showTheme = v => {
@@ -118,7 +122,7 @@ async function setDone(i, done) {
 }
 
 /** Without an answer in this time, it counts as no coverage: inside a shop, requests often just hang. */
-const patience = () => offline || borrowed || !S ? 5000 : 10000
+const patience = () => !S ? (memo.get('list') ? 3000 : 15000) : offline || borrowed ? 5000 : 10000
 async function api(method, path, body) {
   const raw = body instanceof Blob, big = raw || path.startsWith('catalog')
   let r, d
@@ -382,10 +386,13 @@ async function bought(i, p) {
   try { await setDone(i, true) } catch (e) { row?.classList.remove('going'); throw e }
   toast(`${p.name}: comprado`, 'Deshacer', () => setDone(i, false))
 }
-const byName = (a, b) => S.product.get(a.productId).name.localeCompare(S.product.get(b.productId).name, 'es')
+function arranged(items) {
+  const by = sorter(order), of = i => { const p = S.product.get(i.productId); return { i, name: p.name, section: sectionOf.get(p.catalogId), at: i.addedAt } }
+  return items.map(of).sort(by).map(x => x.i)
+}
 const people = () => [...S.members].sort((a, b) => (b.id === user.id) - (a.id === user.id))
 const face = m => h('span', { class: 'who', 'aria-hidden': 'true' }, [...m.name][0].toUpperCase())
-const block = (title, items, only, extra) => items.length ? h('section', {}, h('div', { class: 'head2' }, h('h2', {}, title), extra ?? ''), h('div', { class: 'rows' }, items.sort(byName).map(i => line(i, only)))) : ''
+const block = (title, items, only, extra) => items.length ? h('section', {}, h('div', { class: 'head2' }, h('h2', {}, title), extra ?? ''), h('div', { class: 'rows' }, arranged(items).map(i => line(i, only)))) : ''
 
 /** Puts one more or one less of a product in your own list. At one, "less" takes it off the list. */
 function stepper(p, where, body) {
@@ -623,12 +630,12 @@ function showFirst() {
 async function leave(path, body = {}, method = 'POST') {
   await api(method, path, method === 'POST' ? body : undefined)
   forget(); keepApp()
-  setText(textSize); if (chosen) setTheme(theme) // signing out clears what the browser kept
+  setText(textSize); setOrder(order); if (chosen) setTheme(theme) // signing out clears what the browser kept
   stop(); user = null; S = null; fam = null; globalThis.google?.accounts.id.disableAutoSelect(); await showLogin()
 }
 /** A setting with a few choices side by side; it applies at once. */
 function picker(title, choices, now, set) {
-  const box = h('div', { class: 'size' + (choices.length === 2 ? ' two' : ''), role: 'group', 'aria-label': title })
+  const box = h('div', { class: 'size' + ({ 2: ' two', 4: ' four' }[choices.length] ?? ''), role: 'group', 'aria-label': title })
   const draw = () => box.replaceChildren(...choices.map(([v, label]) =>
     h('button', { 'aria-pressed': String(now() === v), onclick: () => { set(v); draw(); box.querySelector('[aria-pressed=true]').focus() } }, label)))
   draw()
@@ -658,6 +665,7 @@ async function openGroup() {
     h('h3', {}, 'Tus grupos'),
     h('div', { class: 'rows' }, families.map(f => h('div', { class: 'row' }, h('span', {}, f.name), f.id === fam.id ? h('span', { class: 'muted' }, 'Abierto') : h('button', { class: 'link', onclick: act(async () => { await openFamily(f.id); $('sheet').close() }) }, 'Abrir'))),
       h('div', { class: 'row' }, h('button', { class: 'link', onclick: newGroup }, 'Crear otro grupo'))),
+    picker('Orden de la lista', [['', 'Como en la tienda'], ['new', 'Lo último, arriba'], ['old', 'Lo último, abajo'], ['name', 'Alfabético']], () => order, v => { setOrder(v); render() }),
     picker('Tema', [['', 'Morado'], ['apple', 'Estilo Apple']], () => theme, v => { setTheme(v); render(); refit() }),
     picker('Tamaño de la letra', [['', 'Normal'], ['l', 'Grande'], ['xl', 'Muy grande']], () => textSize, v => { setText(v); refit() }),
     h('div', { class: 'menu' },
