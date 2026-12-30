@@ -1,5 +1,5 @@
 @font-face{font-family:Inter;src:url(/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
-:root{color-scheme:light dark;--bg:light-dark(#f2f2f7,#000);--card:light-dark(#fff,#1c1c1e);--ink:light-dark(#000,#fff);--soft:light-dark(#6a6a70,#9d9da5);--line:light-dark(#e2e2e7,#343438);--ring:light-dark(#b9b9c0,#636369);--seg:light-dark(#e4e4ea,#2c2c30);--act:light-dark(#0071e3,#0a84ff);--actink:#fff;--accent:light-dark(#0068d6,#4aa3ff);--tint:light-dark(#eeeef3,#2c2c30);--bad:light-dark(#d70015,#ff6961);--glass:light-dark(#ffffffa6,#2c2c30a6);--rim:light-dark(#ffffff,#ffffff2e);--lift:light-dark(#0000001f,#000000a0);--t:1;--pic:68px;--out:cubic-bezier(.2,.9,.3,1)}
+:root{color-scheme:light dark;--bg:light-dark(#f2f2f7,#000);--card:light-dark(#fff,#1c1c1e);--ink:light-dark(#000,#fff);--soft:light-dark(#6a6a70,#9d9da5);--line:light-dark(#e2e2e7,#343438);--ring:light-dark(#b9b9c0,#636369);--seg:light-dark(#e4e4ea,#2c2c30);--act:light-dark(#0a7a80,#0c8086);--actink:#fff;--accent:light-dark(#086a70,#4fd0d4);--tint:light-dark(#eeeef3,#2c2c30);--bad:light-dark(#d70015,#ff6961);--glass:light-dark(#ffffffa6,#2c2c30a6);--rim:light-dark(#ffffff,#ffffff2e);--lift:light-dark(#0000001f,#000000a0);--t:1;--pic:68px;--out:cubic-bezier(.2,.9,.3,1)}
 /* Text size chosen in the settings. Every size on the page follows --t. */
 [data-text=l]{--t:1.2}[data-text=xl]{--t:1.42;--pic:64px}
 *{box-sizing:border-box;min-width:0}
@@ -47,7 +47,7 @@ img,svg{display:block}
 .who{width:34px;height:34px;border-radius:50%;background:var(--tint);color:var(--accent);font-weight:700;font-size:calc(15px*var(--t));display:grid;place-items:center;flex:none;box-shadow:0 0 0 2px var(--bg)}
 #group .who+.who{margin-left:-11px}
 #sheet h3{margin-inline:2px}
-.who{background:light-dark(#d9e9fb,#17395c);box-shadow:none;font-weight:600}
+.who{background:light-dark(#d2eef0,#0f4144);box-shadow:none;font-weight:600}
 .install{display:flex;align-items:center;gap:11px;background:var(--card);border-radius:16px;padding:9px 2px 9px 11px;margin-top:14px}
 .offline{background:var(--tint);border-radius:16px;padding:11px 16px;margin-top:14px;line-height:1.3}.offline b{font-weight:600;display:block;color:var(--accent)}.offline span{font-size:calc(15px*var(--t))}
 .install img{border-radius:11px;flex:none}
@@ -124,7 +124,7 @@ main>.muted{padding:18px 14px 0;font-size:calc(15px*var(--t))}
 /* The room under the buttons: as little as possible, only what the phone needs for its own strip when the page is drawn behind it. */
 :root{--foot:max(8px,env(safe-area-inset-bottom))}
 .dock{position:fixed;inset-inline:0;bottom:0;padding:26px 0 var(--foot);pointer-events:none;z-index:2;padding-top:34px;background:none}
-#plus{pointer-events:auto;display:flex;align-items:center;width:auto;min-height:64px;border-radius:32px;padding:0 24px 0 18px;gap:7px;justify-content:center;background:var(--act);color:#fff;font-size:calc(18px*min(var(--t),1.2));flex:none;font-weight:600;box-shadow:inset 0 0 0 1px #ffffff40,0 6px 24px light-dark(#0071e34d,#000a)}
+#plus{pointer-events:auto;display:flex;align-items:center;width:auto;min-height:64px;border-radius:32px;padding:0 24px 0 18px;gap:7px;justify-content:center;background:var(--act);color:#fff;font-size:calc(18px*min(var(--t),1.2));flex:none;font-weight:600;box-shadow:inset 0 0 0 1px #ffffff40,0 6px 24px light-dark(#0a7a804d,#000a)}
 
 dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:100%;max-width:640px;max-height:none}
 dialog::backdrop{background:#0d0e1299}
@@ -141,6 +141,7 @@ dialog::backdrop{background:#0d0e1299}
 .search .box{flex:1;position:relative;border-radius:26px}
 .search .ico{position:absolute;left:14px;top:15px;color:var(--soft);pointer-events:none}
 .search input{padding-left:44px;min-height:50px;font-size:calc(17px*var(--t));background:none;border-radius:26px}
+.search input::-webkit-search-cancel-button{filter:grayscale(1)}
 #results{padding-top:4px}
 input,textarea,select{background:var(--card);border:2px solid transparent;border-radius:13px;padding:9px 13px;min-height:48px;width:100%}
 input:focus{border-color:var(--accent);outline:0}
@@ -201,7 +202,7 @@ label>input,label>textarea{margin-top:5px;color:var(--ink);font-size:calc(16px*v
 .menu .bad{color:var(--bad)}
 #toast{position:fixed;left:16px;right:16px;z-index:9;margin:auto;max-width:440px;background:light-dark(#1b1d22,#f1f2f6);color:light-dark(#fff,#1b1d22);padding:4px 8px 4px 18px;display:none;align-items:center;justify-content:space-between;gap:12px;min-height:54px;border:0;bottom:calc(80px + var(--foot));border-radius:28px;padding-left:22px}
 #toast.on{display:flex}
-#toast button{color:light-dark(#c3b5ff,#5236c4);font-weight:600;padding-inline:12px;flex:none}
+#toast button{color:light-dark(#7fdfe2,#086a70);font-weight:600;padding-inline:12px;flex:none}
 .doc{max-width:640px;margin:auto;padding:40px 20px 80px}
 .doc h1{font-size:calc(36px*var(--t));line-height:1.05;letter-spacing:-.03em;margin-bottom:16px}.doc h2{font-size:calc(20px*var(--t));margin:28px 0 6px}.doc a,.login a{color:var(--accent)}.doc li{margin-bottom:8px}
 @media (max-width:359px){:root[data-text]{--pic:56px}}
