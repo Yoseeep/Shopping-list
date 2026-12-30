@@ -24,11 +24,11 @@ const tap = async (g, text, sel = 'button') => {
 }
 try {
   const l = await open(); await l.goto(U); await wait(1500); await shot(l, '1-login')
-  const a = await open(people[0]); await a.goto(U); await tap(a, 'Crear mi grupo'); await a.type('#ask input', 'Casa'); await tap(a, 'Crear', '#ask button.btn:not(.plain)'); await wait(600); await shot(a, '2-empty')
+  const a = await open(people[0]); await a.goto(U); await tap(a, 'Continuar'); await tap(a, 'Crear mi grupo'); await a.type('#ask input', 'Casa'); await tap(a, 'Crear', '#ask button.btn:not(.plain)'); await wait(600); await shot(a, '2-empty')
   await a.evaluate(() => { Object.defineProperty(navigator, 'share', { value: d => { window.shared = d.url } , configurable: true }) })
   await a.click('#group'); await wait(400); await tap(a, 'Invitar a alguien'); await wait(500); await shot(a, '3-group')
   const link = await a.evaluate(() => window.shared); await a.evaluate(() => document.querySelector('#sheet .round').click()); await wait(300)
-  const n = await open(people[1], true); await n.goto(link); await wait(700); log('token fuera de la URL:', n.url() === U + '/'); await tap(n, 'Unirme'); await wait(700)
+  const n = await open(people[1], true); await n.goto(link); await wait(700); log('token fuera de la URL:', n.url() === U + '/'); await tap(n, 'Continuar'); await wait(500); await tap(n, 'Unirme'); await wait(700)
   await tap(n, 'Añadir algo'); await n.type('#add input', 'champu'); await wait(300); await tap(n, 'Champú', '.card'); await n.evaluate(() => { const i = document.querySelector('#add input'); i.value = '' }); await n.type('#add input', '<img src=x onerror=alert(1)>'); await wait(200); await tap(n, 'Añadir «'); await tap(n, 'Listo')
   await tap(a, 'Añadir algo'); await a.type('#add input', 'leche entera'); await wait(400); await shot(a, '4-search');   const cell = () => a.$eval('.cell', c => c.className + ' ' + c.querySelector('.stepper').textContent)
   const press = async w => { await a.$eval(`.cell [id^=s-${w}]`, x => x.click()); await wait(500) }
@@ -52,6 +52,9 @@ try {
   await a.click('#edit'); await wait(200); await shot(a, '15-xl-edit'); await a.click('#edit'); await tap(a, 'Añadir algo'); await wait(900); await shot(a, '16-xl-add'); await a.type('#add input', 'yogur'); await wait(900); await shot(a, '17-xl-search'); await tap(a, 'Listo')
   await tap(a, 'Por súper'); await wait(300); await shot(a, '18-xl-store'); await a.setViewport({ width: 320, height: 640, deviceScaleFactor: 2 }); await wait(300); await shot(a, '19-xl-320')
   log('letra grande, ancho extra:', await a.evaluate(() => document.documentElement.scrollWidth - innerWidth)); await a.reload(); await wait(900); log('se recuerda:', await a.evaluate(() => document.documentElement.dataset.text))
+  await a.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 }); await a.click('#group'); await wait(400); await tap(a, 'Estilo Apple', '.size button'); await tap(a, 'Normal', '.size button'); await a.$eval('#sheet .round', x => x.click()); await wait(200); await a.click('#tab-person'); await wait(200); await shot(a, '20-apple')
+  await a.$eval('.tick', x => x.click()); await wait(500); await tap(a, 'Deshacer'); await a.reload(); await wait(900); log('tema recordado:', await a.evaluate(() => document.documentElement.dataset.theme), 'barra:', await a.$$eval('.dock .tabs', x => x.length)); await a.click('#group'); await wait(400); await tap(a, 'Morado', '.size button'); await wait(100); log('vuelve al morado:', await a.$$eval('.stick', x => x.length)); await a.$eval('#sheet .round', x => x.click())
+  await a.click('#group'); await wait(300); await tap(a, 'Estilo Apple', '.size button'); await tap(a, 'Salir de la cuenta'); await wait(900); log('tras salir:', await a.evaluate(() => [document.documentElement.dataset.theme, localStorage.getItem('theme')].join())); await shot(a, '21-login-apple')
   const w = await open(); await w.setViewport({ width: 390, height: 844 }); await w.goto(U + '/privacidad'); await shot(w, '12-privacy')
 } catch (e) { log('FALLO', e.message); for (const [i, p] of (await b.pages()).entries()) await shot(p, 'fail' + i) } finally {
   log('errores:', problems); await b.close(); process.kill(-srv.pid)

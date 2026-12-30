@@ -12,7 +12,9 @@ function h(tag, props, ...kids) {
   e.append(...kids.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false))
   return e
 }
-const ICONS = { plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6 6 18', check: 'm5 12.5 4.5 4.5L19 7.5', find: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16.5 16.5 21 21', bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', next: 'm9 6 6 6-6 6', prev: 'm15 6-6 6 6 6', more: 'm7 10 5 5 5-5', share: 'M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2', dots: 'M5 12h.01M12 12h.01M19 12h.01', menu: 'M12 5h.01M12 12h.01M12 19h.01' }
+const ICONS = {
+  person: 'M9 11.5a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2ZM2.5 19.5c.5-3.6 3-5.6 6.5-5.6s6 2 6.5 5.6ZM16 11.3a3 3 0 1 0-.8-5.9M17.600 14.3c2.2.5 3.5 2.2 3.9 5.2h-2.600', store: 'M4 9.5h16l-1.6 9a2 2 0 0 1-2 1.700H7.600a2 2 0 0 1-2-1.700ZM8 9.5l3-5.5M16 9.5l-3-5.5',
+  plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6 6 18', check: 'm5 12.5 4.5 4.5L19 7.5', find: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16.5 16.5 21 21', bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', next: 'm9 6 6 6-6 6', prev: 'm15 6-6 6 6 6', more: 'm7 10 5 5 5-5', share: 'M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2', dots: 'M5 12h.01M12 12h.01M19 12h.01', menu: 'M12 5h.01M12 12h.01M12 19h.01' }
 function icon(name) {
   const make = (tag, props) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) e.setAttribute(k, v); return e }
   const svg = make('svg', { class: 'ico', viewBox: '0 0 24 24', 'aria-hidden': 'true' })
@@ -36,6 +38,14 @@ const memo = { get: k => { try { return localStorage.getItem(k) } catch { return
 let textSize = memo.get('text') ?? ''
 const setText = v => { textSize = v; memo.set('text', v); document.documentElement.dataset.text = v }
 setText(textSize)
+// Theme, also kept on this device only.
+let theme = memo.get('theme') === 'apple' ? 'apple' : '', chosen = memo.get('theme') !== null
+const showTheme = v => {
+  theme = v; document.documentElement.dataset.theme = v
+  document.querySelectorAll('meta[name=theme-color]').forEach((m, dark) => { m.content = (v ? ['#f2f2f7', '#000000'] : ['#f2f3f7', '#131419'])[dark] })
+}
+showTheme(theme)
+const setTheme = v => { showTheme(v); chosen = true; memo.set('theme', v) }
 
 let user = null, families = [], fam = null, S = null, view = 'person', store = memo.get('store') ?? 'Mercadona'
 const SHOPS = [['', 'Mercadona'], ['a', 'Aldi'], ['j', 'El Jamón'], ['l', 'Lidl'], ['c', 'Carrefour'], ['m', 'MAS']] // the letter starts the ids of its products
@@ -177,6 +187,7 @@ async function boot(open) {
   const me = await api('GET', 'me')
   user = me.user; families = me.families
   fam = families.find(f => f.id === (open ?? memo.get('fam'))) ?? families[0] ?? null
+  if (!fam && !chosen) await chooseTheme()
   if (!fam) { stop(); S = null; showFirst() } else await openFamily(fam.id)
   loadCatalog()
   await askInvite()
@@ -240,21 +251,43 @@ function picture(p) {
 /** What to pay for `qty`, as the right-hand column of a row. With several shops it shows the cheapest. */
 function priceOf(prices, qty) {
   const known = prices.filter(x => x.cents !== null).sort((a, b) => a.cents - b.cents), x = known[0], units = qty > 1 ? h('small', {}, `${qty} uds.`) : ''
-  if (!x) return h('div', { class: 'price' }, units)
-  return h('div', { class: 'price' + (Date.now() - x.at > OLD ? ' old' : ''), title: `Precio del ${day(x.at)}` }, euro(x.cents * qty), units)
+  if (!x) return h('span', { class: 'price' }, units)
+  return h('span', { class: 'price' + (Date.now() - x.at > OLD ? ' old' : ''), title: `Precio del ${day(x.at)}` }, euro(x.cents * qty), units)
 }
+/** A name whose last two words stay together, so that no word is left alone on the last line. */
+function tidy(text) {
+  const m = /^(.+ )?(\S+ \S+)$/.exec(text)
+  return m ? [m[1], h('span', { class: 'pair' }, m[2])] : text
+}
+/** "Pack 6 × 1 L" may only break before the amount. */
+function amount(text) {
+  const m = /^(\D+) (\d.*)$/.exec(text)
+  return m ? [m[1] + ' ', h('span', { class: 'pair' }, m[2])] : text
+}
+/** Where two long words do not fit side by side, that name gets slightly smaller letters instead of leaving one alone. */
+function fitNames() {
+  const names = [...document.querySelectorAll('.name:has(>.pair)')]
+  if (!names.length) return
+  document.documentElement.classList.add('measuring')
+  const sizes = names.map(n => [n.getBoundingClientRect().width, n.querySelector('.pair').getBoundingClientRect().width / (parseFloat(n.style.getPropertyValue('--fit')) || 1)])
+  document.documentElement.classList.remove('measuring')
+  names.forEach((n, k) => { const [room, need] = sizes[k]; if (room && need > room - 1) n.style.setProperty('--fit', String(Math.max(0.75, Math.floor(room / need * 97) / 100))) })
+}
+const refit = () => { document.querySelectorAll('.name').forEach(n => n.style.removeProperty('--fit')); fitNames() }
+new MutationObserver(fitNames).observe(document.body, { childList: true, subtree: true })
+addEventListener('resize', refit); document.fonts?.addEventListener('loadingdone', refit)
 let editing = false // your own rows show − and + instead of the price
 function line(i, only) {
   const p = S.product.get(i.productId), all = pricesOf(p), prices = only ? all.filter(x => x.store === only) : all
   const place = only && prices[0]?.place, edit = editing && view === 'person' && i.userId === user.id && !i.doneAt
-  const shops = only ? '' : all.length > 1 ? all.map(x => x.cents === null ? x.store : `${x.store} ${euro(x.cents)}`).join(', ') : all[0]?.store
-  const under = all.length > 1 && !only ? [p.detail, shops] : [[shops, p.detail].filter(Boolean).join(', ')]
-  return h('div', { class: 'item' + (i.doneAt ? ' done' : '') },
+  const shops = only ? '' : all.length > 1 ? all.map(x => x.cents === null ? x.store : `${x.store} ${euro(x.cents)}`).map(t => t.replaceAll(' ', '\u00a0')).join(', ') : all[0]?.store
+  return h('div', { class: 'item' + (i.doneAt ? ' done' : '') + (edit ? ' edit' : '') },
     h('button', { class: 'tick', id: 't' + i.id, 'aria-label': (i.doneAt ? 'Volver a poner ' : 'Comprado: ') + p.name, onclick: act(() => i.doneAt ? change('PATCH', `items/${i.id}`, { done: false }) : bought(i, p)) }, icon('check')),
     picture(p),
     h('button', { class: 'body', id: 'b' + i.id, onclick: () => openProduct(p.id, i.id) },
-      h('b', {}, p.name), [...under, place && 'Está en: ' + place, p.note].filter(Boolean).map(t => h('span', {}, t))),
-    edit ? stepper(p, 'l', { productId: p.id }) : priceOf(prices, i.qty))
+      h('span', { class: 'name' }, tidy(p.name)),
+      h('span', { class: 'under' }, h('span', {}, [shops, p.detail, place && 'Está en: ' + place, p.note].filter(Boolean).map(t => h('i', {}, amount(t)))), edit ? '' : priceOf(prices, i.qty))),
+    edit ? stepper(p, 'l', { productId: p.id }) : '')
 }
 async function bought(i, p) {
   const row = $('t' + i.id)?.closest('.item')
@@ -290,19 +323,21 @@ async function less(p) {
 function render() {
   const focus = document.activeElement?.id
   const open = S.items.filter(i => !i.doneAt), done = S.items.filter(i => i.doneAt)
-  const tab = (id, label) => h('button', { id: 'tab-' + id, 'aria-pressed': String(view === id), onclick: () => { view = id; render(); scrollTo(0, 0) } }, label)
+  const tab = (id, label) => h('button', { id: 'tab-' + id, 'aria-pressed': String(view === id), onclick: () => { view = id; render(); scrollTo(0, 0) } }, theme ? icon(id) : '', h('span', {}, label))
   let body
   if (!open.length) body = h('div', { class: 'empty' }, h('div', { class: 'badge' }, icon('check')), h('h2', {}, 'No falta nada'), h('p', {}, S.products.length ? 'Toca «Añadir» y elige entre lo que ya habéis comprado otras veces.' : 'Añade lo primero. La próxima vez estará aquí para ponerlo con un toque.'))
-  else if (view === 'person') body = people().map(m => block(m.id === user.id ? `${m.name} (tú)` : m.name, open.filter(i => i.userId === m.id), undefined,
+  else if (view === 'person') body = people().map(m => block(m.id === user.id ? `${m.name}\u00a0(tú)` : m.name, open.filter(i => i.userId === m.id), undefined,
     m.id === user.id && h('button', { class: 'link', id: 'edit', 'aria-pressed': String(editing), onclick: () => { editing = !editing; render() } }, editing ? 'Hecho' : 'Editar')))
   else body = storeView(open)
   $('app').replaceChildren(
-    h('header', { class: 'top col' }, h('div', { class: 'bar' }, h('h1', {}, fam.name),
+    h('header', { class: 'top col' }, h('div', { class: 'bar' }, h('div', {}, h('h1', {}, fam.name), theme && open.length ? h('p', {}, open.length === 1 ? 'Falta 1 cosa' : `Faltan ${open.length} cosas`) : ''),
       h('button', { id: 'group', onclick: openGroup, 'aria-label': `Grupo ${fam.name}: personas y ajustes` }, people().slice(0, 4).map(face), S.members.length > 1 ? '' : h('span', { class: 'link' }, 'Invitar'), icon('more')))),
     installNotice(),
-    h('div', { class: 'stick col' }, h('nav', { class: 'tabs', 'aria-label': 'Ver la lista' }, tab('person', 'Por persona'), tab('store', 'Por súper'))),
+    theme ? '' : h('div', { class: 'stick col' }, h('nav', { class: 'tabs', 'aria-label': 'Ver la lista' }, tab('person', 'Por persona'), tab('store', 'Por súper'))),
     h('main', { class: 'list col' }, body, block('Comprado hace poco', done)),
-    h('div', { class: 'dock' }, h('div', { class: 'col' }, h('button', { id: 'plus', onclick: openAdd }, h('span', {}, 'Añadir algo…'), h('i', {}, icon('plus'))))))
+    h('div', { class: 'dock' }, h('div', { class: 'col' }, theme
+      ? [h('nav', { class: 'tabs glass', 'aria-label': 'Ver la lista' }, tab('person', 'Personas'), tab('store', 'Súper')), h('button', { id: 'plus', onclick: openAdd }, icon('plus'), h('span', {}, 'Añadir'))]
+      : h('button', { id: 'plus', onclick: openAdd }, h('span', {}, 'Añadir algo…'), h('i', {}, icon('plus'))))))
   if (focus && !document.querySelector('dialog[open]')) $(focus)?.focus({ preventScroll: true })
 }
 function storeView(open) {
@@ -336,8 +371,9 @@ function openAdd() {
 }
 const matches = (key, words) => words.every(w => key.includes(w))
 function card(p, body, cents) {
-  const x = pricesIn(p), sub = [p.detail, cents !== undefined ? euro(cents) : x && euro(x.cents)].filter(Boolean).join(', ')
-  return h('div', { class: 'cell' }, h('button', { class: 'card', 'aria-label': `Añadir ${p.name}`, onclick: act(() => add(body, p.name)) }, picture(p), h('span', {}, p.name, sub && h('small', {}, sub))), stepper(p, 's', body))
+  const x = pricesIn(p), sub = [p.detail && amount(p.detail), cents !== undefined ? euro(cents) : x && euro(x.cents)].filter(Boolean)
+  return h('div', { class: 'cell' + (p.id && mine(p.id) ? ' in' : '') }, h('button', { class: 'card', 'aria-label': `Añadir ${p.name}`, onclick: act(() => add(body, p.name)) }, picture(p),
+    h('span', {}, h('span', { class: 'name' }, tidy(p.name)), h('span', { class: 'under' }, h('span', {}, sub.map(t => h('i', {}, t)))))), stepper(p, 's', body))
 }
 const pricesIn = p => p.id ? pricesOf(p).filter(x => x.cents !== null).sort((a, b) => a.cents - b.cents)[0] : undefined
 /** What stands for a section: a photo of its first product, or a drawing of the first one that has a clear one. */
@@ -361,7 +397,7 @@ function drawResults() {
   out.push(h('div', { class: 'chips', role: 'group', 'aria-label': 'Súper' }, SHOPS.map(([, n], k) => h('button', { id: 'shop' + k, 'aria-pressed': String(n === shop), onclick: () => { shop = n; memo.set('shop', n); drawResults() } }, n))))
   const here = catalogs.get(shop)
   if (!words.length) out.push(here ? h('div', { class: 'rows' }, here.sections.map((s, k) =>
-    h('button', { class: 'aisle', id: 'aisle' + k, onclick: () => go(s) }, picture(sample(s)), h('span', {}, s.name), icon('next')))) : h('p', { class: 'muted' }, 'Cargando productos…'),
+    h('button', { class: 'aisle', id: 'aisle' + k, onclick: () => go(s) }, picture(sample(s)), h('span', { class: 'name' }, tidy(s.name)), icon('next')))) : h('p', { class: 'muted' }, 'Cargando productos…'),
     NOTES[shop] ? h('p', { class: 'muted' }, NOTES[shop], ' Fotos de ', h('a', { href: 'https://es.openfoodfacts.org', target: '_blank', rel: 'noopener' }, 'Open Food Facts'), ' (', h('a', { href: 'https://creativecommons.org/licenses/by-sa/3.0/deed.es', target: '_blank', rel: 'noopener' }, 'CC BY-SA'), ').') : '')
   else if (query.trim().length > 1) for (const n of [shop, ...SHOPS.map(s => s[1]).filter(n => n !== shop)]) {
     const found = (catalogs.get(n)?.rows ?? []).filter(c => !shown.has(linked.get(c.r[0])?.id) && matches(c.key, words))
@@ -379,7 +415,7 @@ function drawAisle(cardOf, focus) {
   const left = $('results').querySelector('.chips')?.scrollLeft ?? 0, now = aisle.parts[part]
   $('results').replaceChildren(
     h('button', { class: 'back link', id: 'back', onclick: () => { const k = catalogs.get(shop).sections.indexOf(aisle); go(null); $('aisle' + k)?.scrollIntoView({ block: 'center' }) } }, icon('prev'), 'Todos los productos'),
-    h('h2', { class: 'where' }, `${aisle.name}, ${shop}`),
+    h('h2', { class: 'where' }, aisle.name), h('p', { class: 'muted' }, shop),
     aisle.parts.length > 1 ? h('div', { class: 'chips', role: 'group', 'aria-label': 'Categorías' }, aisle.parts.map((x, k) => h('button', { id: 'part' + k, 'aria-pressed': String(k === part), onclick: () => go(aisle, k) }, x.name))) : '',
     h('div', { class: 'rows' }, now.rows.map(cardOf)))
   const chips = $('results').querySelector('.chips'); if (chips) { chips.scrollLeft = left; $('part' + part).scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
@@ -455,7 +491,7 @@ function openProduct(id, itemId) {
     $('sheet').close(); await refresh()
   }
   openDialog('sheet', h('div', { class: 'pad' },
-    h('div', { class: 'head' }, h('h2', {}, p.name), closeButton('sheet')), pic, file,
+    h('div', { class: 'head' }, h('h2', { class: 'name' }, tidy(p.name)), closeButton('sheet')), pic, file,
     item ? h('div', { class: 'amount' }, h('span', {}, 'Cantidad'), h('div', { class: 'step' }, h('button', { 'aria-label': 'Uno menos', onclick: step(-1) }, icon('minus')), out, h('button', { 'aria-label': 'Uno más', onclick: step(1) }, icon('plus')))) : '',
     item ? h('button', { class: 'btn plain wide', onclick: act(async () => { await change('DELETE', `items/${item.id}`); $('sheet').close() }) }, icon('bin'), 'Quitar de la lista') : '',
     h('h3', {}, 'Dónde se encuentra'), list, other,
@@ -478,6 +514,19 @@ function askText(label, value, max, button, fn) {
 
 /* ---------- Groups ---------- */
 const newGroup = () => askText('¿Cómo se llama el grupo?', '', 40, 'Crear', async name => { const { id } = await api('POST', 'families', { name }); $('sheet').close(); await boot(id) })
+/** Asked once, to people who have just created their account. */
+function chooseTheme() {
+  const mini = look => h('span', { class: 'mini ' + look, 'aria-hidden': 'true' }, h('i', { class: 'title' }), h('i', { class: 'block' }, h('i'), h('i'), h('i')), h('i', { class: 'foot' }, h('i')))
+  return new Promise(done => {
+    const box = h('div', { class: 'looks', role: 'group', 'aria-label': 'Tema' })
+    const draw = () => box.replaceChildren(...[['', 'Morado', 'purple'], ['apple', 'Estilo Apple', 'blue']].map(([v, label, look]) =>
+      h('button', { id: 'look-' + look, 'aria-pressed': String(theme === v), onclick: () => { showTheme(v); draw(); $('look-' + look).focus() } }, mini(look), h('span', { class: 'pick' }, icon('check'), h('span', {}, label)))))
+    draw()
+    $('app').replaceChildren(h('main', { class: 'login' }, h('div', {}, h('h1', {}, '¿Qué tema te gusta más?'), h('p', {}, 'Los dos tienen lo mismo. Solo cambia el aspecto, y solo en este dispositivo.'), box,
+      h('button', { class: 'btn wide', onclick: () => { setTheme(theme); done() } }, 'Continuar'),
+      h('p', { class: 'muted' }, 'Podrás cambiarlo cuando quieras en los ajustes: toca el círculo con tu inicial, arriba a la derecha.'))))
+  })
+}
 function showFirst() {
   $('app').replaceChildren(h('main', { class: 'login' }, h('div', {}, demo(), h('h1', {}, `Hola, ${user.name}`),
     h('p', {}, 'Crea un grupo para tu casa e invita a los demás. Si ya te han invitado, abre el enlace que te mandaron.'),
@@ -486,15 +535,16 @@ function showFirst() {
 }
 async function leave(path, body = {}, method = 'POST') {
   await api(method, path, method === 'POST' ? body : undefined)
-  setText(textSize) // signing out clears what the browser kept
+  setText(textSize); if (chosen) setTheme(theme) // signing out clears what the browser kept
   stop(); user = null; S = null; fam = null; globalThis.google?.accounts.id.disableAutoSelect(); await showLogin()
 }
-const sizePicker = () => {
-  const box = h('div', { class: 'size', role: 'group', 'aria-label': 'Tamaño de la letra' })
-  const draw = () => box.replaceChildren(...[['', 'Normal'], ['l', 'Grande'], ['xl', 'Muy grande']].map(([v, label]) =>
-    h('button', { 'aria-pressed': String(textSize === v), onclick: () => { setText(v); draw(); box.querySelector('[aria-pressed=true]').focus() } }, label)))
+/** A setting with a few choices side by side; it applies at once. */
+function picker(title, choices, now, set) {
+  const box = h('div', { class: 'size' + (choices.length === 2 ? ' two' : ''), role: 'group', 'aria-label': title })
+  const draw = () => box.replaceChildren(...choices.map(([v, label]) =>
+    h('button', { 'aria-pressed': String(now() === v), onclick: () => { set(v); draw(); box.querySelector('[aria-pressed=true]').focus() } }, label)))
   draw()
-  return [h('h3', {}, 'Tamaño de la letra'), box]
+  return [h('h3', {}, title), box]
 }
 async function openGroup() {
   const admin = fam.role === 'admin', links = h('div', { class: 'rows links' })
@@ -514,13 +564,14 @@ async function openGroup() {
     h('div', { class: 'head' }, h('h2', {}, fam.name), closeButton('sheet')),
     admin ? [h('button', { class: 'btn wide', onclick: act(share) }, 'Invitar a alguien'), h('p', { class: 'muted' }, 'Quien tenga el enlace podrá entrar durante 7 días.'), links] : h('p', { class: 'muted' }, 'Para invitar a más gente, pídeselo a quien administra el grupo.'),
     h('h3', {}, 'Personas'),
-    h('div', { class: 'rows' }, S.members.map(m => h('div', { class: 'row' }, face(m), h('span', {}, m.name, m.id === user.id ? ' (tú)' : '', m.role === 'admin' ? h('span', { class: 'muted' }, ' administra') : ''),
+    h('div', { class: 'rows' }, S.members.map(m => h('div', { class: 'row' }, face(m), h('span', {}, m.name, m.id === user.id ? '\u00a0(tú)' : '', m.role === 'admin' ? h('span', { class: 'muted' }, 'Administra') : ''),
       m.id === user.id ? h('button', { class: 'link', onclick: () => askText('¿Cómo quieres que te vean?', me.name, 30, 'Guardar', async name => { await api('PATCH', 'me', { name }); user.name = name; $('sheet').close(); await refresh() }) }, 'Cambiar nombre')
         : admin ? h('button', { class: 'link', onclick: () => confirmDo(`${m.name} dejará de ver la lista y se quitará lo que tenía apuntado.`, 'Quitar', async () => { await change('DELETE', `members/${m.id}`); $('sheet').close() }) }, 'Quitar') : ''))),
     h('h3', {}, 'Tus grupos'),
     h('div', { class: 'rows' }, families.map(f => h('div', { class: 'row' }, h('span', {}, f.name), f.id === fam.id ? h('span', { class: 'muted' }, 'Abierto') : h('button', { class: 'link', onclick: act(async () => { await openFamily(f.id); $('sheet').close() }) }, 'Abrir'))),
       h('div', { class: 'row' }, h('button', { class: 'link', onclick: newGroup }, 'Crear otro grupo'))),
-    sizePicker(),
+    picker('Tema', [['', 'Morado'], ['apple', 'Estilo Apple']], () => theme, v => { setTheme(v); render(); refit() }),
+    picker('Tamaño de la letra', [['', 'Normal'], ['l', 'Grande'], ['xl', 'Muy grande']], () => textSize, v => { setText(v); refit() }),
     h('div', { class: 'menu' },
       installed() ? '' : h('button', { class: 'link', onclick: act(install) }, 'Instalar la app en el móvil'),
       admin ? h('button', { class: 'link', onclick: () => askText('Nombre del grupo', fam.name, 40, 'Guardar', async name => { await api('PATCH', `f/${fam.id}`, { name }); $('sheet').close(); await refresh() }) }, 'Cambiar el nombre del grupo') : '',
