@@ -35,9 +35,12 @@ export function json(data: unknown, status = 200, headers: Record<string, string
   return reply(JSON.stringify(data), status, { 'content-type': 'application/json; charset=utf-8', ...headers })
 }
 
-/** Reads a body without ever buffering more than `max` bytes. */
+/**
+ * Reads a body without ever keeping more than `max` bytes. A body slightly too big is read to its end and
+ * thrown away, because answering halfway makes the connection fail instead of showing the error.
+ */
 export async function readBytes(req: Request, max: number): Promise<Uint8Array> {
-  if (Number(req.headers.get('content-length') ?? 0) > max) throw new HttpError(413, 'Es demasiado grande.')
+  if (Number(req.headers.get('content-length') ?? 0) > 2_000_000) throw new HttpError(413, 'Es demasiado grande.')
   const parts: Uint8Array[] = []
   let size = 0
   if (req.body) {
@@ -46,10 +49,12 @@ export async function readBytes(req: Request, max: number): Promise<Uint8Array> 
       const { done, value } = await reader.read()
       if (done) break
       size += value.byteLength
-      if (size > max) { await reader.cancel(); throw new HttpError(413, 'Es demasiado grande.') }
-      parts.push(value)
+      if (size > 2_000_000) { await reader.cancel(); break }
+      if (size > max) parts.length = 0
+      else parts.push(value)
     }
   }
+  if (size > max) throw new HttpError(413, 'Es demasiado grande.')
   const out = new Uint8Array(size)
   let at = 0
   for (const p of parts) { out.set(p, at); at += p.byteLength }
