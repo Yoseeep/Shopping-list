@@ -11,7 +11,7 @@ function h(tag, props, ...kids) {
   e.append(...kids.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false))
   return e
 }
-const ICONS = { plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6 6 18', check: 'm5 12.5 4.5 4.5L19 7.5', find: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16.5 16.5 21 21', bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', more: 'm7 10 5 5 5-5' }
+const ICONS = { plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6 6 18', check: 'm5 12.5 4.5 4.5L19 7.5', find: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16.5 16.5 21 21', bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', next: 'm9 6 6 6-6 6', prev: 'm15 6-6 6 6 6', more: 'm7 10 5 5 5-5' }
 function icon(name) {
   const make = (tag, props) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) e.setAttribute(k, v); return e }
   const svg = make('svg', { class: 'ico', viewBox: '0 0 24 24', 'aria-hidden': 'true' })
@@ -27,7 +27,7 @@ const day = t => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month
 const memo = { get: k => { try { return localStorage.getItem(k) } catch { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } } }
 
 let user = null, families = [], fam = null, S = null, view = 'person', store = memo.get('store') ?? 'Mercadona'
-let catalog = { at: 0, rows: [], byId: new Map() }, polling = null, toastTimer = 0
+let catalog = { at: 0, rows: [], byId: new Map(), sections: [] }, polling = null, toastTimer = 0
 
 async function api(method, path, body) {
   const raw = body instanceof Blob
@@ -153,9 +153,12 @@ async function poll() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && user && fam) poll() })
 async function loadCatalog() {
   try {
-    const c = await api('GET', 'catalog'), byId = new Map()
+    const c = await api('GET', 'catalog?v=2'), byId = new Map(), files = new Map()
     for (const r of c.rows) byId.set(r[0], r)
-    catalog = { at: c.at, byId, rows: [...byId.values()].map(r => ({ r, key: norm(r[1] + ' ' + r[3]) })) }
+    let at = 0
+    for (const [id, n] of c.counts) files.set(id, c.rows.slice(at, at += n))
+    const sections = c.tree.map(([name, parts]) => ({ name, parts: parts.filter(([id]) => files.has(id)).map(([id, label]) => ({ name: label, rows: files.get(id) })) })).filter(s => s.parts.length)
+    catalog = { at: c.at, byId, sections, rows: [...byId.values()].map(r => ({ r, key: norm(r[1] + ' ' + r[3]) })) }
     if (S) render(); if ($('add').open) drawResults()
   } catch { /* the list works without the catalogue */ }
 }
@@ -260,12 +263,14 @@ function storeView(open) {
 
 /* ---------- Add ---------- */
 let query = '', shown = new Set() // products already in the history when these results were drawn, so that cards stay in place
-const search = q => { query = q; shown = new Set(S.products.map(p => p.id)); drawResults() }
+const PEEK = 5 // how much of the history shows before the catalogue
+let aisle = null, part = 0, whole = false // which section of the shop is open, which category in it, and whether the whole history shows
+const go = (section, category = 0) => { aisle = section; part = category; shown = new Set(S.products.map(p => p.id)); drawResults(); $('add').scrollTop = 0 }
+const search = q => { query = q; aisle = null; shown = new Set(S.products.map(p => p.id)); drawResults() }
 function openAdd() {
   const input = h('input', { type: 'search', placeholder: '¿Qué falta?', 'aria-label': 'Buscar o escribir un producto', maxLength: 80, autocomplete: 'off', enterKeyHint: 'search', oninput: () => search(input.value) })
   openDialog('add', h('div', { class: 'search' }, h('div', { class: 'box' }, icon('find'), input), h('button', { onclick: () => $('add').close() }, 'Listo')), h('div', { class: 'pad', id: 'results' }))
-  search('')
-  if (!S.products.length) input.focus(); else input.blur()
+  whole = false; search(''); input.blur() // no keyboard at first: it would cover the products
 }
 const matches = (key, words) => words.every(w => key.includes(w))
 function card(p, body, cents) {
@@ -277,19 +282,35 @@ function drawResults() {
   const focus = document.activeElement?.id
   const words = norm(query).split(/\s+/).filter(Boolean), out = []
   const known = S.products.filter(p => (shown.has(p.id) || !p.catalogId) && matches(norm(p.name + ' ' + p.detail), words)).slice(0, 60)
+  const linked = new Map(S.products.filter(p => p.catalogId).map(p => [p.catalogId, p]))
+  const cardOf = r => card(linked.get(r[0]) ?? { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, r[2])
+  if (aisle) return drawAisle(cardOf, focus)
   const name = query.trim().replace(/\s+/g, ' ')
   if (words.length && !S.products.some(p => norm(p.name) === norm(name)))
     out.push(h('button', { class: 'btn wide', onclick: act(() => add({ name }, name, true)) }, `Añadir «${name}»`))
-  if (known.length) out.push(h('h3', {}, words.length ? 'De vuestro historial' : 'Lo que más compráis'), h('div', { class: 'rows' }, known.map(p => card(p, { productId: p.id }))))
+  const peek = words.length || whole || known.length <= PEEK + 1 ? known : known.slice(0, PEEK)
+  if (known.length) out.push(h('h3', {}, words.length ? 'De vuestro historial' : 'Lo que más compráis'), h('div', { class: 'rows' }, peek.map(p => card(p, { productId: p.id })),
+    peek.length < known.length && h('button', { class: 'more', onclick: () => { whole = true; drawResults() } }, 'Ver todo vuestro historial')))
+  if (!words.length && catalog.sections.length) out.push(h('h3', {}, 'Todos los productos de Mercadona'), h('div', { class: 'rows' }, catalog.sections.map((s, k) =>
+    h('button', { class: 'aisle', id: 'aisle' + k, onclick: () => go(s) }, picture({ name: s.name, catalogPhoto: s.parts[0].rows[0][4] }), h('span', {}, s.name), icon('next')))))
   if (words.length && query.trim().length > 1) {
-    const linked = new Map(S.products.filter(p => p.catalogId).map(p => [p.catalogId, p]))
     const found = catalog.rows.filter(c => !shown.has(linked.get(c.r[0])?.id) && matches(c.key, words))
       .sort((a, b) => b.key.startsWith(words[0]) - a.key.startsWith(words[0]) || a.key.length - b.key.length).slice(0, 30)
-    if (found.length) out.push(h('h3', {}, 'En Mercadona'), h('div', { class: 'rows' }, found.map(({ r }) => card(linked.get(r[0]) ?? { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] },
-      { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, r[2]))))
+    if (found.length) out.push(h('h3', {}, 'En Mercadona'), h('div', { class: 'rows' }, found.map(c => cardOf(c.r))))
   }
-  if (!out.length) out.push(h('p', { class: 'muted' }, 'Escribe lo que falta. Buscaremos en tu historial y en Mercadona.'))
+  if (!out.length) out.push(h('p', { class: 'muted' }, 'Escribe lo que falta.'))
   $('results').replaceChildren(...out)
+  if (focus && document.activeElement === document.body) $(focus)?.focus({ preventScroll: true })
+}
+/** One section of the shop: its categories as tabs, and everything in the chosen one. */
+function drawAisle(cardOf, focus) {
+  const left = $('results').querySelector('.chips')?.scrollLeft ?? 0, now = aisle.parts[part]
+  $('results').replaceChildren(
+    h('button', { class: 'back link', id: 'back', onclick: () => { const k = catalog.sections.indexOf(aisle); go(null); $('aisle' + k)?.scrollIntoView({ block: 'center' }) } }, icon('prev'), 'Todos los productos'),
+    h('h2', { class: 'where' }, aisle.name),
+    aisle.parts.length > 1 ? h('div', { class: 'chips', role: 'group', 'aria-label': 'Categorías' }, aisle.parts.map((x, k) => h('button', { id: 'part' + k, 'aria-pressed': String(k === part), onclick: () => go(aisle, k) }, x.name))) : '',
+    h('div', { class: 'rows' }, now.rows.map(cardOf)))
+  const chips = $('results').querySelector('.chips'); if (chips) { chips.scrollLeft = left; $('part' + part).scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
   if (focus && document.activeElement === document.body) $(focus)?.focus({ preventScroll: true })
 }
 async function add(body, name, fresh) {

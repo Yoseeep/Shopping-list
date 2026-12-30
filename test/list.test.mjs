@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { person, start, upstream } from './helpers.mjs'
 const { mf, db } = await start()
+const seeded = await db.prepare("SELECT (SELECT rows FROM catalog WHERE category = 'index') tree, (SELECT COUNT(*) FROM catalog WHERE category <> 'index' AND rows <> '') files").first()
 await db.prepare("DELETE FROM catalog WHERE category <> 'index'").run()
 after(() => mf.dispose())
 const a = await person(mf, 'a', 'Marta'), x = await person(mf, 'x', 'Ajeno')
@@ -76,14 +77,18 @@ test('renaming onto an existing name is refused', async () => {
   assert.equal((await a.call('PATCH', `f/${f}/products/${p}`, { name: 'DOS' })).status, 409)
   assert.equal((await a.call('PATCH', `f/${f}/products/${p}`, { name: 'UNO' })).status, 200)
 })
+test('a new database knows the name of every catalogue file', () => {
+  assert.equal(JSON.parse(seeded.tree).flatMap(r => r[1]).length, seeded.files); assert.ok(seeded.files > 100)
+})
 test('catalogue refresh: index, one file per run, broken file keeps the old data', async () => {
   const w = await mf.getWorker(), run = () => w.scheduled({ cron: '* * * * *' })
   const prod = { id: '10', display_name: 'Leche', packaging: 'Brik', thumbnail: 'https://prod-mercadona.imgix.net/images/ba0a4a3958ff462e8b171ef08f6dce66.jpeg?h=300', price_instructions: { unit_price: '0.95', unit_size: 1, size_format: 'l' } }
-  upstream['categories.json'] = JSON.stringify({ results: [{ categories: [{ id: 112 }] }] })
+  upstream['categories.json'] = JSON.stringify({ results: [{ id: 2, name: 'Otra', categories: [{ id: 'x', name: 'Mala' }] }, { id: 1, name: "L'aceite", categories: [{ id: 112, name: 'Aceite' }] }] })
   upstream['categories/112.json'] = JSON.stringify({ categories: [{ products: [prod, { id: '11' }] }] })
   await run(); await run()
   const get = async () => (await a.call('GET', 'catalog')).data.rows
   assert.deepEqual(await get(), [['10', 'Leche', 95, 'Brik 1 L', 'ba0a4a3958ff462e8b171ef08f6dce66.jpeg']])
+  const c = (await a.call('GET', 'catalog')).data; assert.deepEqual([c.tree, c.counts], [[["L'aceite", [['112', 'Aceite']]]], [['112', 1]]])
   upstream['categories/112.json'] = '{}'; await db.prepare("UPDATE catalog SET checked_at = 0 WHERE category = '112'").run(); await run()
   assert.equal((await get()).length, 1)
   const e = (await a.call('GET', 'catalog')).headers.get('etag'); assert.equal((await a.call('GET', 'catalog', undefined, { 'if-none-match': e })).status, 304)
