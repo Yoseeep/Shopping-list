@@ -12,16 +12,22 @@ cap = lambda s: s[:1].upper() + s[1:]
 def brand(b):
     b = html.unescape(b or '').replace('®', '').replace('™', '').strip()
     return ' '.join(w if len(w) < 3 and i else w.capitalize() for i, w in enumerate(b.split())) if b.isupper() else b
+brand_of = {}  # of each name, the brand to write on its drawing
 def named(name, b):
     b = brand(b)
-    return tidy(name if not b or plain(b) in plain(name) else f'{name} {b}', 80)
-def write(shop, letter, items, least=0):
+    full = tidy(name if not b or plain(b) in plain(name) else f'{name} {b}', 80)
+    short = re.sub(r'(?i)[ ,]+(s\.? ?[al]\.?( ?u\.?)?)$', '', b.strip())
+    while len(short) > 16 and ' ' in short: short = short.rsplit(' ', 1)[0]
+    if short: brand_of[full] = short[:16]
+    return full
+def write(shop, letter, items, least=0, photo=lambda i, name, fmt: ''):
     """items: (section, category, id, name, cents or None, format)"""
     tree, rows, seen = {}, collections.OrderedDict(), set()
     for sec, cat, i, name, cents, fmt in items:
         twin = (plain(name), plain(fmt))
         if not name or i in seen or twin in seen: continue
-        seen |= {i, twin}; rows.setdefault((sec, cat), []).append([f'{letter}:{i}', cap(name), cents, tidy(fmt, 60), ''])
+        seen |= {i, twin}; rows.setdefault((sec, cat), []).append([f'{letter}:{i}', cap(name), cents, tidy(fmt, 60), photo(i, name, fmt)])
+        if not rows[sec, cat][-1][4] and name in brand_of: rows[sec, cat][-1].append(brand_of[name])
     total = sum(map(len, rows.values()))
     if total < least: raise SystemExit(f'{shop}: only {total} products, expected at least {least}. The old file stays.')
     ids = {k: f'{letter}{n}' for n, k in enumerate(rows)}
@@ -30,7 +36,7 @@ def write(shop, letter, items, least=0):
     all_rows = [r for k in rows for r in rows[k]]
     json.dump({'at': int(time.time() * 1000), 'shop': shop, 'tree': list(tree.items()), 'counts': [[ids[k], len(v)] for k, v in rows.items()], 'rows': all_rows},
               open(f'{OUT}/{letter}.txt', 'w'), ensure_ascii=False, separators=(',', ':'))
-    print(shop, len(all_rows), 'con precio', sum(r[2] is not None for r in all_rows), {s: sum(len(rows[k]) for k in rows if k[0] == s) for s in tree})
+    print(shop, len(all_rows), 'con precio', sum(r[2] is not None for r in all_rows), 'con foto', sum(r[4] != '' for r in all_rows), {s: sum(len(rows[k]) for k in rows if k[0] == s) for s in tree})
 
 SECTIONS = [  # for shops with no sections of their own: name, words in the name, tags of Open Food Facts
     ('Bebé y mascotas', r'\b(gatos?|perros?|bebe|panal|potito|papilla)', 'baby|pet-food|infant'),
@@ -119,13 +125,36 @@ def mas():
     out = [(sec, cat, x['id'], named(cap(name), re.sub('^IFA ', '', x['brand'])), None, sz) for sec, cat, x, name, sz in jamon_raw() if x['brand'].startswith('IFA')]
     more = list(openfood(lambda st, b: re.search(r'\b(eliges|ifa sabe|ifa unnia)\b', b) or st and any(s in ('mas', 'supermercado-mas', 'supermercados-mas', 'supermercados mas') for s in st)))
     return [(section(o[3]) if o[2] else o[0],) * 2 + o[2:] for o in out] + more
+
+# Photos: only those of Open Food Facts (CC BY-SA), as «front_es.9», or «front_es.9@barcode» when the id of the product is not its barcode.
+def front(x):
+    pics = {i[0]: i[1] for i in x.get('images') or [] if re.fullmatch(r'front_[a-z]{2}', i[0]) and i[1]}
+    k = next((k for k in ('front_es', f"front_{x['lang']}", *pics) if k in pics), None)
+    return f'{k}.{pics[k]}' if k else ''
+FILLER = set('de del la el los las con y en al para por bote lata bolsa paquete pack botella brik brick sobre ud unidad unidades tarro'.split())
+words = lambda s: {re.sub(r'(es|s)$', '', w) if len(w) > 4 else w for w in re.findall(r'[a-z]+|\d+', re.sub(r'\bs/ ?', 'sin ', plain(s))) if (len(w) > 1 or w.isdigit()) and w not in FILLER}
+def amount(s):
+    m = re.search(r'(?:pack (\d+) × )?(?:(\d+) ?[x×] ?)?(\d+(?:\.\d+)?) ?(kg|gr?|gramos|ml|cl|l|litros?)\b', plain(s).replace(',', '.'))
+    return m and round(float(m[3]) * {'k': 1000, 'g': 1, 'm': 1, 'c': 10, 'l': 1000}[m[4][0]] * int(m[1] or m[2] or 1))
+twins = collections.defaultdict(list)
+for c, x in off.items():
+    if not x['obsolete'] and c.isdigit() and len(c) <= 14 and front(x) and (n := amount(x['quantity'] or '')) and (b := [w for w in map(words, (x['brands'] or '').split(',')) if w]): twins[n].append((words(spanish(x) or ''), b, x['unique_scans_n'] or 0, c))
+def photo(i, name, fmt):
+    """By barcode, or of the product with the same brand, the same amount and the same words in its name. In doubt, none."""
+    if i in off: return front(off[i])
+    w = words(name); same = [(scans, c) for n, brands, scans, c in twins.get(amount(fmt), ()) for b in brands if b <= w and n - b and w - b == n - b]
+    return f'{front(off[max(same)[1]])}@{max(same)[1]}' if same else ''
+if ONLY_PRICES:
+    had = {r[0]: r[4] for l in 'aj' for r in json.load(open(f'{OUT}/{l}.txt'))['rows']}
+    keep = lambda l: lambda i, name, fmt: had.get(f'{l}:{i}', '')
+else: keep = lambda l: photo
 old = lambda l: len(json.load(open(f'{OUT}/{l}.txt'))['rows']) * 7 // 10 if ONLY_PRICES else 0  # a website that changed must not empty the app
-write('Aldi', 'a', aldi(), old('a')); write('El Jamón', 'j', jamon(), old('j'))
+write('Aldi', 'a', aldi(), old('a'), keep('a')); write('El Jamón', 'j', jamon(), old('j'), keep('j'))
 if ONLY_PRICES:
     d, new = json.load(open(f'{OUT}/l.txt')), {f"l:{x['sku']}": round(x['price'] * 100) if x['price'] else None for x in lines('lidl.jsonl') if x.get('name')}
     if len(new) < 400: raise SystemExit('Lidl: too few products. The old file stays.')
     for r in d['rows']: r[2] = new.get(r[0])
     d['at'] = int(time.time() * 1000); json.dump(d, open(f'{OUT}/l.txt', 'w'), ensure_ascii=False, separators=(',', ':'))
 else:
-    write('Carrefour', 'c', openfood(lambda st, b: 'carrefour' in b or any(s.startswith('carrefour') for s in st)))
-    write('Lidl', 'l', lidl()); write('MAS', 'm', mas())
+    write('Carrefour', 'c', openfood(lambda st, b: 'carrefour' in b or any(s.startswith('carrefour') for s in st)), photo=photo)
+    write('Lidl', 'l', lidl(), photo=photo); write('MAS', 'm', mas(), photo=photo)

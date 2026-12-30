@@ -11,6 +11,14 @@ test('the drawing follows what the product is', () => {
   assert.deepEqual(is('Plátano', 'precio por kg'), ['suelto', 'platano'])
   assert.ok(known('Café de la tienda')); assert.ok(!known('Xyz'))
 })
+test('the brand is written on the drawing', () => {
+  const d = drawing('Leche entera Puleva', '1 l', '', 'Puleva')
+  assert.equal(d.at(-1)[0], 'text'); assert.equal(d.at(-1)[2], 'Puleva'); assert.ok(d.at(-1)[1]['font-size'] > 10)
+  assert.ok(!drawing('Plátano').some(x => x[0] === 'text'))
+})
+test('photos of the other shops are ids of Open Food Facts, never addresses', () => {
+  for (const l of 'acjlm') for (const r of JSON.parse(readFileSync(new URL(`../data/${l}.txt`, import.meta.url))).rows) assert.match(r[4], /^(front_[a-z]{2}\.\d+(@\d{1,14})?)?$/, r[0])
+})
 test('every catalogue product can be drawn', () => {
   for (const l of 'acjlm') for (const [id, name, , format] of JSON.parse(readFileSync(new URL(`../data/${l}.txt`, import.meta.url))).rows) assert.ok(drawing(name, format, '').length, id)
 })

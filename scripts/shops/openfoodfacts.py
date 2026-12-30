@@ -35,8 +35,9 @@ def group(i):
     where = local.f.read_row_group(i, columns=['countries_tags', 'stores_tags']).to_pylist()
     spain = [k for k, r in enumerate(where) if 'en:spain' in (r['countries_tags'] or [])]
     if not spain: return []
-    rows = local.f.read_row_group(i, columns=['code', 'product_name', 'brands', 'quantity', 'categories_tags', 'unique_scans_n', 'obsolete', 'lang']).to_pylist()
-    return [rows[k] | {'stores': where[k]['stores_tags'] or []} for k in spain]
+    rows = local.f.read_row_group(i, columns=['code', 'product_name', 'brands', 'quantity', 'categories_tags', 'images', 'unique_scans_n', 'obsolete', 'lang']).to_pylist()
+    front = lambda r: [(x['key'], x['rev']) for x in r['images'] or [] if x['key'].startswith('front')]
+    return [rows[k] | {'stores': where[k]['stores_tags'] or [], 'images': front(rows[k])} for k in spain]
 done = {int(x) for x in open(f'{OUT}/done')} if os.path.exists(f'{OUT}/done') else set()
 todo = [i for i in range(meta.num_row_groups) if i not in done]
 with open(f'{OUT}/es.jsonl', 'a') as out, open(f'{OUT}/done', 'a') as log, ThreadPoolExecutor(4) as pool:
