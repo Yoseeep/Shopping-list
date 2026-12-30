@@ -11,6 +11,13 @@ function h(tag, props, ...kids) {
   e.append(...kids.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false))
   return e
 }
+const ICONS = { plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6 6 18', check: 'm5 12.5 4.5 4.5L19 7.5', find: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16.5 16.5 21 21', bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', more: 'm7 10 5 5 5-5' }
+function icon(name) {
+  const make = (tag, props) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) e.setAttribute(k, v); return e }
+  const svg = make('svg', { class: 'ico', viewBox: '0 0 24 24', 'aria-hidden': 'true' })
+  svg.append(make('path', { d: ICONS[name] }))
+  return svg
+}
 const STORES = ['Mercadona', 'Carrefour', 'Lidl', 'Aldi', 'El Jamón', 'MAS']
 const PHOTO_HOST = 'https://prod-mercadona.imgix.net/images/'
 const OLD = 60 * 86400000
@@ -65,6 +72,9 @@ function confirmDo(message, label, fn) {
     h('button', { class: 'btn', onclick: act(async () => { await fn(); $('ask').close() }) }, label)))
 }
 
+const demo = rows => h('div', { class: 'demo', 'aria-hidden': 'true' }, rows.map(([tone, name, ...things]) => h('div', { class: tone }, name && h('b', {}, name), things.map(t => h('span', {}, t)))))
+const closeButton = id => h('button', { class: 'round', 'aria-label': 'Cerrar', onclick: () => $(id).close() }, icon('x'))
+
 /* ---------- Sign-in ---------- */
 let gsi
 const loadGoogle = () => gsi ??= new Promise((ok, no) => document.head.append(h('script', { src: gsiUrl(), async: true, onload: ok, onerror: () => { gsi = undefined; no(new Error('No se ha podido cargar el acceso de Google. ¿Tienes un bloqueador?')) } })))
@@ -75,7 +85,7 @@ async function showLogin(message) {
   document.querySelectorAll('dialog[open]').forEach(d => d.close())
   const box = h('div', { id: 'google' })
   $('app').replaceChildren(h('main', { class: 'login' }, h('div', {},
-    h('img', { src: '/icon.svg', alt: '' }),
+    demo([['c0', 'Ana', '🥛', '🍌', '🍞'], ['c1', 'Luis', '☕', '🧀'], ['c2', 'Eva', '🍓', '🥚', '🧴']]),
     h('h1', {}, 'La compra de casa, sin reescribirla'),
     h('p', {}, message ?? (invite() ? 'Te han invitado a una lista. Entra con Google para verla.' : 'Apunta una vez y vuelve a añadirlo con un toque. Con foto, precio y el súper donde está.')),
     box, h('p', { class: 'muted' }, 'Solo guardamos tu nombre y lo que apuntas. ', h('a', { href: '/privacidad' }, 'Privacidad')))))
@@ -89,7 +99,7 @@ async function showLogin(message) {
         try { await api('POST', 'auth/google', { credential }); await boot() } catch (e) { await showLogin(e.message) }
       },
     })
-    google.accounts.id.renderButton(box, { type: 'standard', theme: 'filled_blue', size: 'large', text: 'continue_with', shape: 'pill', locale: 'es' })
+    google.accounts.id.renderButton(box, { type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', locale: 'es' })
   } catch (e) { box.replaceChildren(h('span', {}, e.message + ' '), h('button', { class: 'link', onclick: () => showLogin() }, 'Reintentar')) }
 }
 
@@ -175,20 +185,44 @@ function line(i, only) {
   const p = S.product.get(i.productId), all = pricesOf(p), prices = only ? all.filter(x => x.store === only) : all
   const place = only && prices[0]?.place
   return h('div', { class: 'item' + (i.doneAt ? ' done' : '') },
-    h('button', { class: 'tick', id: 't' + i.id, 'aria-label': (i.doneAt ? 'Volver a poner ' : 'Comprado: ') + p.name, onclick: act(() => i.doneAt ? change('PATCH', `items/${i.id}`, { done: false }) : bought(i, p)) }),
     picture(p),
     h('button', { class: 'body', id: 'b' + i.id, onclick: () => openProduct(p.id, i.id) },
-      h('b', {}, p.name, i.qty > 1 ? ` × ${i.qty}` : ''), p.detail && h('span', { class: 'muted' }, p.detail),
+      h('b', {}, p.name, i.qty > 1 && !(view === 'person' && i.userId === user.id && !i.doneAt) ? h('span', { class: 'qty' }, `× ${i.qty}`) : ''), p.detail && h('span', { class: 'muted' }, p.detail),
       place && h('span', { class: 'muted' }, 'Está en: ' + place), p.note && h('span', { class: 'muted' }, p.note),
-      prices.length ? h('span', { class: 'tags' }, prices.map(tag)) : ''))
+      prices.length ? h('span', { class: 'tags' }, prices.map(tag)) : ''),
+    h('button', { class: 'tick', id: 't' + i.id, 'aria-label': (i.doneAt ? 'Volver a poner ' : 'Comprado: ') + p.name, onclick: act(() => i.doneAt ? change('PATCH', `items/${i.id}`, { done: false }) : bought(i, p)) }, icon('check')),
+    view === 'person' && i.userId === user.id && !i.doneAt && stepper(p, 'l', { productId: p.id }))
 }
 async function bought(i, p) {
-  await change('PATCH', `items/${i.id}`, { done: true })
+  const row = $('t' + i.id)?.closest('.item')
+  row?.classList.add('going') // shows the tick at once, before the server answers
+  try { await change('PATCH', `items/${i.id}`, { done: true }) } catch (e) { row?.classList.remove('going'); throw e }
   toast(`${p.name}: comprado`, 'Deshacer', () => change('PATCH', `items/${i.id}`, { done: false }))
 }
 const byName = (a, b) => S.product.get(a.productId).name.localeCompare(S.product.get(b.productId).name, 'es')
 const people = () => [...S.members].sort((a, b) => (b.id === user.id) - (a.id === user.id))
-const block = (title, items, only) => items.length ? h('section', {}, h('h2', {}, title, h('span', {}, String(items.length))), items.sort(byName).map(i => line(i, only))) : ''
+const tone = m => 'c' + S.members.indexOf(m) % 6
+const face = m => h('span', { class: 'who ' + tone(m), 'aria-hidden': 'true' }, [...m.name][0].toUpperCase())
+const block = (title, items, only, look = '') => items.length ? h('section', { class: 'panel ' + look }, h('h2', {}, title, h('span', {}, String(items.length))), items.sort(byName).map(i => line(i, only))) : ''
+
+/** Puts one more or one less of a product in your own list. At one, "less" takes it off the list. */
+function stepper(p, where, body) {
+  const q = mine(p.id)?.qty ?? 0
+  return h('div', { class: 'stepper' + (q ? '' : ' off') },
+    q ? h('button', { id: `${where}-less-${p.id}`, 'aria-label': q > 1 ? `Uno menos de ${p.name}` : `Quitar ${p.name}`, onclick: act(() => less(p)) }, icon(q > 1 ? 'minus' : 'bin')) : '',
+    q ? h('span', { 'aria-label': `${q} en tu lista` }, String(q)) : '',
+    h('button', { id: `${where}-more-${p.id ?? body.catalogId}`, 'aria-label': `${q ? 'Uno más de' : 'Añadir'} ${p.name}`, onclick: act(() => add(body, p.name)) }, icon('plus')))
+}
+const created = new Set() // products that did not exist until you added them in this visit
+async function less(p) {
+  const i = mine(p.id)
+  if (!i) return
+  if (i.qty > 1) return change('PATCH', `items/${i.id}`, { qty: i.qty - 1 })
+  // A product added by mistake leaves no trace in the history, unless someone has already used or completed it.
+  const mistake = created.has(p.id) && !p.photoId && !p.note && !S.items.some(x => x.productId === p.id && x.id !== i.id) && !(S.prices.get(p.id) ?? []).some(x => x.cents !== null || x.place)
+  await change('DELETE', mistake ? `products/${p.id}` : `items/${i.id}`)
+  toast(`${p.name}: quitado`, 'Deshacer', () => add(mistake ? { name: p.name, ...(p.catalogId ? { detail: p.detail, catalogId: p.catalogId, catalogPhoto: p.catalogPhoto } : {}) } : { productId: p.id }, p.name))
+}
 
 /* ---------- Main screen ---------- */
 function render() {
@@ -196,15 +230,16 @@ function render() {
   const open = S.items.filter(i => !i.doneAt), done = S.items.filter(i => i.doneAt)
   const tab = (id, label) => h('button', { id: 'tab-' + id, 'aria-pressed': String(view === id), onclick: () => { view = id; render(); scrollTo(0, 0) } }, label)
   let body
-  if (!open.length) body = h('div', { class: 'empty' }, h('h2', {}, 'No falta nada'), h('p', {}, S.products.length ? 'Toca «Añadir» y elige entre lo que ya habéis comprado otras veces.' : 'Añade lo primero. La próxima vez estará aquí para ponerlo con un toque.'))
-  else if (view === 'person') body = people().map(m => block(m.id === user.id ? `${m.name} (tú)` : m.name, open.filter(i => i.userId === m.id)))
+  if (!open.length) body = h('div', { class: 'empty' }, demo([['c1', '', '🥛', '🍞', '🍓']]), h('h2', {}, 'No falta nada'), h('p', {}, S.products.length ? 'Toca «Añadir» y elige entre lo que ya habéis comprado otras veces.' : 'Añade lo primero. La próxima vez estará aquí para ponerlo con un toque.'))
+  else if (view === 'person') body = people().map(m => block(m.id === user.id ? `${m.name} (tú)` : m.name, open.filter(i => i.userId === m.id), undefined, tone(m)))
   else body = storeView(open)
   $('app').replaceChildren(
-    h('header', { class: 'top' }, h('div', { class: 'col' },
-      h('div', { class: 'bar' }, h('h1', {}, 'La compra'), h('button', { id: 'group', onclick: openGroup, 'aria-label': `Grupo ${fam.name}: personas y ajustes` }, fam.name)),
-      h('nav', { class: 'tabs' }, tab('person', 'Por persona'), tab('store', 'Por súper')))),
-    h('main', { class: 'list col' }, body, block('Comprado hace poco', done)),
-    h('div', { class: 'fab' }, h('button', { class: 'btn', id: 'plus', onclick: openAdd }, 'Añadir')))
+    h('header', { class: 'top col' }, h('div', { class: 'bar' },
+      h('div', {}, h('h1', {}, fam.name), open.length ? h('p', {}, open.length === 1 ? 'Falta 1 cosa' : `Faltan ${open.length} cosas`) : ''),
+      h('button', { id: 'group', onclick: openGroup, 'aria-label': `Grupo ${fam.name}: personas y ajustes` }, people().slice(0, 4).map(face), icon('more')))),
+    h('main', { class: 'list col' }, body, block('Comprado hace poco', done, undefined, 'past')),
+    h('div', { class: 'dock' }, h('div', {}, h('nav', { class: 'tabs', 'aria-label': 'Ver la lista' }, tab('person', 'Por persona'), tab('store', 'Por súper')),
+      h('button', { class: 'btn', id: 'plus', 'aria-label': 'Añadir', onclick: openAdd }, icon('plus'), h('span', {}, 'Añadir')))))
   if (focus && !document.querySelector('dialog[open]')) $(focus)?.focus({ preventScroll: true })
 }
 function storeView(open) {
@@ -214,49 +249,50 @@ function storeView(open) {
   if (!names.includes(store)) store = names[0]
   const here = open.filter(i => at(i).includes(store))
   return [
-    h('div', { class: 'chips', role: 'group', 'aria-label': '¿Dónde estás?' }, names.map((n, k) => h('button', { id: 'store' + k, 'aria-pressed': String(n === store), onclick: () => { store = n; memo.set('store', n); render() } }, count(n) ? `${n} (${count(n)})` : n))),
-    here.length ? people().map(m => block(m.id === user.id ? 'Lo tuyo' : `De ${m.name}`, here.filter(i => i.userId === m.id), store)) : h('p', { class: 'muted' }, h('br'), `No hay nada apuntado para ${store}.`),
+    h('div', { class: 'chips', role: 'group', 'aria-label': '¿Dónde estás?' }, names.map((n, k) => h('button', { id: 'store' + k, 'aria-pressed': String(n === store), onclick: () => { store = n; memo.set('store', n); render() } }, n, count(n) ? h('span', {}, String(count(n))) : ''))),
+    here.length ? people().map(m => block(m.id === user.id ? 'Lo tuyo' : `De ${m.name}`, here.filter(i => i.userId === m.id), store, tone(m))) : h('p', { class: 'muted' }, `No hay nada apuntado para ${store}.`),
     block('Sin súper asignado', open.filter(i => !at(i).length)),
   ]
 }
 
 /* ---------- Add ---------- */
-let query = ''
+let query = '', shown = new Set() // products already in the history when these results were drawn, so that cards stay in place
+const search = q => { query = q; shown = new Set(S.products.map(p => p.id)); drawResults() }
 function openAdd() {
-  query = ''
-  const input = h('input', { type: 'search', placeholder: '¿Qué falta?', 'aria-label': 'Buscar o escribir un producto', maxLength: 80, autocomplete: 'off', enterKeyHint: 'search', oninput: () => { query = input.value; drawResults() } })
-  openDialog('add', h('div', { class: 'search' }, input, h('button', { onclick: () => $('add').close() }, 'Listo')), h('div', { class: 'pad', id: 'results' }))
-  drawResults()
+  const input = h('input', { type: 'search', placeholder: '¿Qué falta?', 'aria-label': 'Buscar o escribir un producto', maxLength: 80, autocomplete: 'off', enterKeyHint: 'search', oninput: () => search(input.value) })
+  openDialog('add', h('div', { class: 'search' }, h('div', { class: 'box' }, icon('find'), input), h('button', { onclick: () => $('add').close() }, 'Listo')), h('div', { class: 'pad', id: 'results' }))
+  search('')
   if (!S.products.length) input.focus(); else input.blur()
 }
 const matches = (key, words) => words.every(w => key.includes(w))
-function card(p, sub, n, onclick) {
-  return h('button', { class: 'card', onclick: act(onclick) }, picture(p), h('span', {}, p.name), sub && h('small', {}, sub), n ? h('span', { class: 'n', 'aria-label': `${n} en tu lista` }, String(n)) : '')
+function card(p, body, cents) {
+  return h('div', { class: 'cell' + (p.id && mine(p.id) ? ' in' : '') },
+    h('button', { class: 'card', 'aria-label': `Añadir ${p.name}`, onclick: act(() => add(body, p.name)) }, picture(p), h('span', {}, p.name), p.detail && h('small', {}, p.detail), cents !== undefined && h('strong', {}, euro(cents))),
+    stepper(p, 's', body))
 }
 function drawResults() {
+  const focus = document.activeElement?.id
   const words = norm(query).split(/\s+/).filter(Boolean), out = []
-  const known = S.products.filter(p => matches(norm(p.name + ' ' + p.detail), words)).slice(0, 60)
+  const known = S.products.filter(p => (shown.has(p.id) || !p.catalogId) && matches(norm(p.name + ' ' + p.detail), words)).slice(0, 60)
   const name = query.trim().replace(/\s+/g, ' ')
   if (words.length && !S.products.some(p => norm(p.name) === norm(name)))
     out.push(h('button', { class: 'btn wide', onclick: act(() => add({ name }, name, true)) }, `Añadir «${name}»`))
-  if (known.length) out.push(h('h3', {}, words.length ? 'De vuestro historial' : 'Lo que más compráis'), h('div', { class: 'grid' }, known.map(p => card(p, p.detail, mine(p.id)?.qty, () => add({ productId: p.id }, p.name)))))
+  if (known.length) out.push(h('h3', {}, words.length ? 'De vuestro historial' : 'Lo que más compráis'), h('div', { class: 'grid' }, known.map(p => card(p, { productId: p.id }))))
   if (words.length && query.trim().length > 1) {
-    const have = new Set(S.products.map(p => p.catalogId).filter(Boolean))
-    const found = catalog.rows.filter(c => !have.has(c.r[0]) && matches(c.key, words))
+    const linked = new Map(S.products.filter(p => p.catalogId).map(p => [p.catalogId, p]))
+    const found = catalog.rows.filter(c => !shown.has(linked.get(c.r[0])?.id) && matches(c.key, words))
       .sort((a, b) => b.key.startsWith(words[0]) - a.key.startsWith(words[0]) || a.key.length - b.key.length).slice(0, 30)
-    if (found.length) out.push(h('h3', {}, 'En Mercadona'), h('div', { class: 'grid' }, found.map(({ r }) => card({ name: r[1], catalogPhoto: r[4] }, `${r[3]} · ${euro(r[2])}`, 0,
-      () => add({ name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, r[1])))))
+    if (found.length) out.push(h('h3', {}, 'En Mercadona'), h('div', { class: 'grid' }, found.map(({ r }) => card(linked.get(r[0]) ?? { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] },
+      { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, r[2]))))
   }
   if (!out.length) out.push(h('p', { class: 'muted' }, 'Escribe lo que falta. Buscaremos en tu historial y en Mercadona.'))
   $('results').replaceChildren(...out)
+  if (focus && document.activeElement === document.body) $(focus)?.focus({ preventScroll: true })
 }
 async function add(body, name, fresh) {
-  const { productId, id } = await change('POST', 'items', body)
+  const had = new Set(S.products.map(p => p.id)), { productId, id } = await change('POST', 'items', body)
+  if (!had.has(productId)) created.add(productId)
   if (fresh) toast(`${name}: añadido`, 'Poner foto y precio', () => openProduct(productId, id))
-  else toast(`${name}: ${mine(productId)?.qty > 1 ? 'ya van ' + mine(productId).qty : 'añadido'}`, 'Deshacer', () => {
-    const q = S.items.find(i => i.id === id)?.qty ?? 1
-    return q > 1 ? change('PATCH', `items/${id}`, { qty: q - 1 }) : change('DELETE', `items/${id}`)
-  })
 }
 
 /* ---------- Product ---------- */
@@ -285,7 +321,7 @@ function openProduct(id, itemId) {
     const price = h('input', { value: x.cents === null ? '' : (x.cents / 100).toFixed(2).replace('.', ','), inputMode: 'decimal', disabled: x.live, 'aria-label': `Precio en ${x.store}`, placeholder: '€' })
     const place = h('input', { value: x.place, maxLength: 60, 'aria-label': `Dónde está en ${x.store}`, placeholder: 'Dónde está (pasillo…)' })
     const el = h('div', { class: 'store' }, h('b', {}, x.store, ' ', x.cents !== null && x.at ? h('span', { class: 'muted' }, (x.live ? 'precio de su web, ' : 'precio del ') + day(x.at)) : ''), place, price,
-      h('button', { class: 'x', 'aria-label': `Quitar ${x.store}`, onclick: () => { el.remove(); rows.get(x.store).gone = true; el.dataset.gone = 1; pick() } }, '×'))
+      h('button', { class: 'x', 'aria-label': `Quitar ${x.store}`, onclick: () => { el.remove(); rows.get(x.store).gone = true; el.dataset.gone = 1; pick() } }, icon('x')))
     rows.set(x.store, { x, price, place, el }); list.append(el)
   }
   const other = h('div', { class: 'chips' })
@@ -323,13 +359,13 @@ function openProduct(id, itemId) {
     $('sheet').close(); await refresh()
   }
   openDialog('sheet', h('div', { class: 'pad' },
-    h('div', { class: 'head' }, h('h2', {}, p.name), h('button', { onclick: () => $('sheet').close() }, 'Cerrar')), pic, file,
-    item ? h('div', { class: 'row' }, h('span', {}, 'Cantidad'), h('div', { class: 'step' }, h('button', { 'aria-label': 'Uno menos', onclick: step(-1) }, '−'), out, h('button', { 'aria-label': 'Uno más', onclick: step(1) }, '+'))) : '',
+    h('div', { class: 'head' }, h('h2', {}, p.name), closeButton('sheet')), pic, file,
+    item ? h('div', { class: 'amount' }, h('span', {}, 'Cantidad'), h('div', { class: 'step' }, h('button', { 'aria-label': 'Uno menos', onclick: step(-1) }, icon('minus')), out, h('button', { 'aria-label': 'Uno más', onclick: step(1) }, icon('plus')))) : '',
+    item ? h('button', { class: 'btn plain wide', onclick: act(async () => { await change('DELETE', `items/${item.id}`); $('sheet').close() }) }, icon('bin'), 'Quitar de la lista') : '',
     h('h3', {}, 'Dónde se encuentra'), list, other,
     h('h3', {}, 'Detalles'), h('label', {}, 'Nombre', name), h('br'), h('label', {}, 'Nota', note),
     h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: act(save) }, 'Guardar')),
-    h('div', { class: 'danger' },
-      item ? h('button', { class: 'link', onclick: act(async () => { await change('DELETE', `items/${item.id}`); $('sheet').close() }) }, 'Quitar de la lista') : '',
+    h('div', { class: 'menu' },
       h('button', { class: 'link bad', onclick: () => confirmDo(`«${p.name}» desaparecerá de la lista y del historial de todo el grupo, con sus precios y su foto.`, 'Borrar', async () => { await change('DELETE', `products/${id}`); $('sheet').close() }) }, 'Borrar del historial'))))
 }
 function askStore(fn) { askText('¿Qué súper o tienda es?', '', 30, 'Añadir', async n => fn(n)) }
@@ -347,7 +383,7 @@ function askText(label, value, max, button, fn) {
 /* ---------- Groups ---------- */
 const newGroup = () => askText('¿Cómo se llama el grupo?', '', 40, 'Crear', async name => { const { id } = await api('POST', 'families', { name }); $('sheet').close(); await boot(id) })
 function showFirst() {
-  $('app').replaceChildren(h('main', { class: 'login' }, h('div', {}, h('img', { src: '/icon.svg', alt: '' }), h('h1', {}, `Hola, ${user.name}`),
+  $('app').replaceChildren(h('main', { class: 'login' }, h('div', {}, demo([['c0', user.name, '🏠']]), h('h1', {}, `Hola, ${user.name}`),
     h('p', {}, 'Crea un grupo para tu casa e invita a los demás. Si ya te han invitado, abre el enlace que te mandaron.'),
     h('button', { class: 'btn wide', onclick: newGroup }, 'Crear mi grupo'),
     h('p', { class: 'muted' }, h('button', { class: 'link', onclick: act(() => leave('auth/logout')) }, 'Salir de la cuenta')))))
@@ -371,16 +407,16 @@ async function openGroup() {
   }
   const me = S.members.find(m => m.id === user.id)
   openDialog('sheet', h('div', { class: 'pad' },
-    h('div', { class: 'head' }, h('h2', {}, fam.name), h('button', { onclick: () => $('sheet').close() }, 'Cerrar')),
+    h('div', { class: 'head' }, h('h2', {}, fam.name), closeButton('sheet')),
     admin ? [h('button', { class: 'btn wide', onclick: act(share) }, 'Invitar a alguien'), h('p', { class: 'muted' }, 'Quien tenga el enlace podrá entrar durante 7 días.'), links] : h('p', { class: 'muted' }, 'Para invitar a más gente, pídeselo a quien administra el grupo.'),
     h('h3', {}, 'Personas'),
-    S.members.map(m => h('div', { class: 'row' }, h('span', {}, m.name, m.id === user.id ? ' (tú)' : '', m.role === 'admin' ? h('span', { class: 'muted' }, ' administra') : ''),
+    S.members.map(m => h('div', { class: 'row' }, face(m), h('span', {}, m.name, m.id === user.id ? ' (tú)' : '', m.role === 'admin' ? h('span', { class: 'muted' }, ' administra') : ''),
       m.id === user.id ? h('button', { class: 'link', onclick: () => askText('¿Cómo quieres que te vean?', me.name, 30, 'Guardar', async name => { await api('PATCH', 'me', { name }); user.name = name; $('sheet').close(); await refresh() }) }, 'Cambiar nombre')
         : admin ? h('button', { class: 'link', onclick: () => confirmDo(`${m.name} dejará de ver la lista y se quitará lo que tenía apuntado.`, 'Quitar', async () => { await change('DELETE', `members/${m.id}`); $('sheet').close() }) }, 'Quitar') : '')),
     h('h3', {}, 'Tus grupos'),
     families.map(f => h('div', { class: 'row' }, h('span', {}, f.name), f.id === fam.id ? h('span', { class: 'muted' }, 'Abierto') : h('button', { class: 'link', onclick: act(async () => { await openFamily(f.id); $('sheet').close() }) }, 'Abrir'))),
     h('button', { class: 'link', onclick: newGroup }, 'Crear otro grupo'),
-    h('div', { class: 'danger' },
+    h('div', { class: 'menu' },
       admin ? h('button', { class: 'link', onclick: () => askText('Nombre del grupo', fam.name, 40, 'Guardar', async name => { await api('PATCH', `f/${fam.id}`, { name }); $('sheet').close(); await refresh() }) }, 'Cambiar el nombre del grupo') : '',
       h('button', { class: 'link', onclick: act(() => leave('auth/logout')) }, 'Salir de la cuenta'),
       h('button', { class: 'link', onclick: () => confirmDo('Se cerrará tu sesión en todos los móviles y ordenadores.', 'Cerrar todas', () => leave('auth/logout', { all: true })) }, 'Cerrar sesión en todos los dispositivos'),
