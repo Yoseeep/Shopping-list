@@ -23,7 +23,6 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   switch (at) {
     case 'POST auth/logout': return auth.logout(req, env, user)
     case 'GET me': return fam.me(env, user)
-    case 'PATCH me': return fam.renameMe(req, env, user)
     case 'DELETE me': return fam.deleteMe(env, user)
     case 'POST families': return fam.createFamily(req, env, user)
     case 'GET catalog': await throttle(env.USER_LIMIT, `catalog:${user.id}`); { const shop = new URL(req.url).searchParams.get('shop'); return shop === null ? catalog.getCatalog(req, env) : getShop(req, shop) }
@@ -34,12 +33,15 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
 
   const [root, f, kind, id, sub] = path
   if (root !== 'f' || !f || path.length > 5) throw new HttpError(404, 'No existe.')
-  const adminOnly = !kind || kind === 'invites' || (kind === 'members' && id !== user.id)
+  const adminOnly = !kind || kind === 'invites' || (kind === 'members' && (id !== user.id || req.method !== 'DELETE'))
   const member = await fam.requireMember(env, f, user.id, adminOnly)
-  switch (`${req.method} ${[kind, id && ':id', sub].filter(Boolean).join('/')}`) {
+  switch (`${req.method} ${[kind, id && (kind === 'profile' ? id : ':id'), sub].filter(Boolean).join('/')}`) {
     case 'PATCH ': return fam.renameFamily(req, env, f)
     case 'DELETE ': return fam.deleteFamily(env, f)
     case 'DELETE members/:id': return fam.removeMember(env, f, id)
+    case 'PUT members/:id': return fam.setMember(req, env, f, id)
+    case 'PATCH profile': return fam.changeProfile(req, env, f, user)
+    case 'PUT profile/photo': return fam.setPhoto(req, env, f, user)
     case 'GET invites': return fam.listInvites(env, f)
     case 'POST invites': return fam.createInvite(env, f, user)
     case 'DELETE invites/:id': return fam.revokeInvite(env, f, id)
@@ -51,6 +53,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     case 'DELETE products/:id': return list.removeProduct(env, f, id)
     case 'PUT products/:id/prices': return list.setPrice(req, env, f, id)
     case 'POST photos': return list.addPhoto(req, env, f)
+    case 'GET faces/:id': return fam.getFace(env, f, id, user)
     case 'GET photos/:id': return list.getPhoto(env, f, id)
   }
   throw new HttpError(404, 'No existe.')

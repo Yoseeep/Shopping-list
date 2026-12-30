@@ -45,7 +45,9 @@ try{
   await click(g,'#plus');await g.waitForSelector('.aisle');await wait(300);bad(k+' añadir',await audit(g));await pic('anadir')
   await click(g,'.aisle');await wait(120);bad(k+' sección',await audit(g));await g.type('#add input','leche');await wait(120);bad(k+' buscar',await audit(g));await pic('buscar');await js(g,()=>document.querySelector('#add').close())
   await click(g,'.item .body');await wait(400);bad(k+' ficha',await audit(g));await pic('ficha');await click(g,'#sheet .round');await wait(50)
-  await click(g,'#group');await wait(450);bad(k+' ajustes',await audit(g));await js(g,()=>document.querySelector('.size').scrollIntoView({block:'center'}));await pic('ajustes');await click(g,'#sheet .round')}
+  await click(g,'#group');await wait(450);bad(k+' ajustes',await audit(g));await js(g,()=>document.querySelector('.size').scrollIntoView({block:'center'}));await pic('ajustes')
+  for(const [q,name] of [['#me','perfil'],['[aria-label^="Editar a"]','persona']])if(await g.$(q)){await click(g,q);await wait(120);bad(k+' '+name,await audit(g));await pic(name);await click(g,'#group');await wait(120)}
+  await click(g,'#sheet .round')}
  await Promise.all([[a,'claro'],[n,'oscuro']].map(async([g,T])=>{for(const Z of ['','l','xl'])for(const W of [390,360,412])await tour(g,T,Z,W)}))
  const e=await open(P[2]);for(const W of [360,390]){await e.setViewport({width:W,height:844,deviceScaleFactor:2,isMobile:true,hasTouch:true});await e.goto(U);await e.waitForSelector('.login .btn');await wait(200);bad('primer grupo/'+W,await audit(e))}await e.screenshot({path:'tmp/t-primer-grupo.png'})
  for(const [x,m] of found)console.log(x,'|',m.length,m.slice(0,2).join('; '))

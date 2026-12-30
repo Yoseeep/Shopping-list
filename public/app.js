@@ -181,7 +181,7 @@ async function showLogin(message) {
     demo(),
     h('h1', {}, 'La compra de casa, sin reescribirla'),
     h('p', {}, message ?? (invite() ? 'Te han invitado a una lista. Entra con Google para verla.' : 'Apunta una vez y vuelve a añadirlo con un toque. Con foto, precio y el súper donde está.')),
-    box, h('p', { class: 'muted' }, 'Solo guardamos tu nombre y lo que apuntas. ', h('a', { href: '/privacidad' }, 'Privacidad')))))
+    box, h('p', { class: 'muted' }, 'Solo guardamos lo que apuntas, tu nombre y tu foto, si la\u00a0pones. ', h('a', { href: '/privacidad' }, 'Privacidad')))))
   try {
     const { nonce, clientId } = await api('POST', 'auth/start', {})
     if (!clientId) return box.replaceChildren('El acceso con Google todavía no está configurado.')
@@ -382,7 +382,14 @@ function arranged(items) {
   return items.map(of).sort(by).map(x => x.i)
 }
 const people = () => [...S.members].sort((a, b) => (b.id === user.id) - (a.id === user.id))
-const face = m => h('span', { class: 'who', 'aria-hidden': 'true' }, [...m.name][0].toUpperCase())
+/** How someone looks in this group: their photo, their emoji or the initial of their name. */
+function face(m, size = '') {
+  const sign = () => h('span', { class: `who ${size}${m.emoji ? ' emoji' : ''}`, 'aria-hidden': 'true' }, m.emoji || [...m.name][0].toUpperCase())
+  if (!m.photoId && !m.src) return sign()
+  const img = h('img', { class: `who ${size}`, alt: '', src: m.src ?? `/api/${url('faces/' + m.photoId)}` })
+  img.addEventListener('error', () => img.replaceWith(sign())) // without coverage there are no photos
+  return img
+}
 const block = (title, items, only, extra) => items.length ? h('section', {}, h('div', { class: 'head2' }, h('h2', {}, title), extra ?? ''), h('div', { class: 'rows' }, arranged(items).map(i => line(i, only)))) : ''
 
 /** Puts one more or one less of a product in your own list. At one, "less" takes it off the list. */
@@ -617,6 +624,83 @@ function picker(title, choices, now, set) {
   draw()
   return [h('h3', {}, title), box]
 }
+const EMOJIS = ['😀', '😎', '🤓', '🥳', '🤠', '👻', '👑', '🐶', '🐱', '🐰', '🦊', '🐻', '🐼', '🦁', '🐸', '🐷', '🐵', '🦄', '🐝', '🐢', '🐙', '🦉', '🦋', '🌻', '🌵', '🍓', '🥑', '🍕', '🍩', '⚽', '🎸', '🚀', '🌈', '⭐', '🔥']
+const FACE_SIZE = 256
+/** Lets you move and enlarge a photo inside the circle. Redrawing it also drops its hidden data, such as where it was taken. */
+async function cropPhoto(file, fn) {
+  let img
+  try { img = await createImageBitmap(file) } catch { throw new Error('No se ha podido leer esa foto. Prueba con otra.') }
+  const { width: w, height: ht } = img, c = h('canvas', { class: 'crop', width: FACE_SIZE, height: FACE_SIZE, tabIndex: 0, role: 'img', 'aria-label': 'Tu foto. Muévela con el dedo o con las flechas.' }), g = c.getContext('2d')
+  const zoom = h('input', { type: 'range', min: 1, max: 4, step: 0.01, value: 1, oninput: () => draw() })
+  let x = w / 2, y = ht > w ? w / 2 + (ht - w) * 0.3 : ht / 2 // in a tall photo the face is usually above the middle
+  const side = () => Math.min(w, ht) / zoom.value, keep = (v, max) => Math.min(max - side() / 2, Math.max(side() / 2, v))
+  const draw = () => {
+    x = keep(x, w); y = keep(y, ht)
+    g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, FACE_SIZE, FACE_SIZE)
+    g.drawImage(img, x - side() / 2, y - side() / 2, side(), side(), 0, 0, FACE_SIZE, FACE_SIZE)
+  }
+  const move = (dx, dy) => { const k = side() / c.clientWidth; x -= dx * k; y -= dy * k; draw() }
+  let last = null
+  c.addEventListener('pointerdown', e => { if (last) return; last = e; c.setPointerCapture(e.pointerId) })
+  c.addEventListener('pointermove', e => { if (last?.pointerId !== e.pointerId) return; move(e.clientX - last.clientX, e.clientY - last.clientY); last = e })
+  for (const end of ['pointerup', 'pointercancel']) c.addEventListener(end, e => { if (last?.pointerId === e.pointerId) last = null })
+  c.addEventListener('keydown', e => { const d = { ArrowLeft: [8, 0], ArrowRight: [-8, 0], ArrowUp: [0, 8], ArrowDown: [0, -8] }[e.key]; if (d) { e.preventDefault(); move(...d) } })
+  openDialog('ask', h('p', {}, 'Mueve la foto para encuadrarla'), c, h('label', {}, 'Ampliar', zoom), h('div', { class: 'actions' },
+    h('button', { class: 'btn plain', onclick: () => $('ask').close() }, 'Cancelar'),
+    h('button', { class: 'btn', onclick: act(async () => {
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85))
+      if (!blob) throw new Error('No se ha podido guardar la foto.')
+      fn(blob); $('ask').close()
+    }) }, 'Usar foto')))
+  draw()
+}
+/** The window to choose a name and a face. `save` gets the name and, only if it changed, the new face: { emoji } or { photo }. */
+function editLook({ title, note, now, photo, save, extra }) {
+  const name = h('input', { value: now.name, maxLength: 30, autocomplete: 'off', oninput: () => { if (!look.emoji && !look.photoId && !look.src) draw() } })
+  let look = { emoji: now.emoji, photoId: now.photoId }, picked = null
+  const top = h('div', { class: 'look' }), grid = h('div', { class: 'faces', role: 'group', 'aria-label': 'Dibujo o inicial' })
+  const choose = (next, what) => { if (look.src) URL.revokeObjectURL(look.src); look = next; picked = what; draw() }
+  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => run(null, async () => {
+    const f = file.files[0]; file.value = ''
+    if (f) await cropPhoto(f, blob => choose({ src: URL.createObjectURL(blob) }, { photo: blob }))
+  }) })
+  const draw = () => {
+    const focus = document.activeElement?.id, bare = !look.photoId && !look.src, initial = [...name.value.trim() || now.name][0].toUpperCase()
+    top.replaceChildren(face({ ...look, name: initial }, 'lg'), photo ? h('button', { class: 'btn plain', id: 'pick-photo', onclick: () => file.click() }, bare ? 'Poner una foto' : 'Cambiar la foto') : '')
+    grid.replaceChildren(...['', ...EMOJIS].map((e, k) => h('button', { id: 'face' + k, 'aria-pressed': String(bare && look.emoji === e), 'aria-label': e ? undefined : `La inicial, ${initial}`, onclick: () => choose({ emoji: e }, { emoji: e }) }, e || initial)))
+    if (focus) $(focus)?.focus({ preventScroll: true })
+  }
+  draw()
+  openDialog('sheet', h('div', { class: 'pad' }, h('div', { class: 'head' }, h('h2', {}, title), closeButton('sheet')), note.map(t => h('p', { class: 'muted' }, t)), top, file,
+    h('label', {}, 'Nombre o apodo', name), h('h3', {}, photo ? 'O elige un dibujo' : 'Dibujo o inicial'), grid,
+    h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: act(async () => {
+      const v = name.value.trim().replace(/\s+/g, ' ')
+      if (!v) { name.focus(); throw new Error('Escribe un nombre o un apodo.') }
+      await save(v, picked); $('sheet').close(); await refresh()
+    }) }, 'Guardar')), extra ?? ''))
+}
+function editMe() {
+  const me = S.members.find(m => m.id === user.id), changed = me.setName !== null || me.setFace !== null
+  editLook({ title: 'Tu perfil', now: me.own, photo: true,
+    note: [`Así te ven en «${fam.name}». En cada grupo puedes ponerte otro apodo y otra\u00a0foto.`,
+      changed && (fam.role === 'admin' ? 'Quien administraba el grupo cambió cómo te ven aquí.' : `Quien administra el grupo ha cambiado cómo te ven aquí${me.setName !== null ? `: «${me.name}»` : ''}. Lo que pongas ahora no se verá hasta que lo\u00a0quite.`)].filter(Boolean),
+    save: async (name, picked) => {
+      const edit = { ...(name !== me.own.name ? { name } : {}), ...(picked?.emoji !== undefined ? { emoji: picked.emoji } : {}) }
+      if (Object.keys(edit).length) await api('PATCH', url('profile'), edit)
+      if (picked?.photo) await api('PUT', url('profile/photo'), picked.photo)
+      if (changed && fam.role === 'admin') await api('PUT', url('members/' + me.id), { name: null, face: null })
+    } })
+}
+/** The admin changes how someone looks in this group. What is not touched stays as that person chose it. */
+function editMember(m) {
+  const put = (name, face) => api('PUT', url('members/' + m.id), { name, face })
+  editLook({ title: m.name, now: m, photo: false,
+    note: [`Lo que cambies se verá solo en «${fam.name}», y ${m.name} no podrá\u00a0deshacerlo.`],
+    save: (name, picked) => name !== m.name || picked ? put(name !== m.name ? name : m.setName, picked ? picked.emoji : m.setFace) : null,
+    extra: h('div', { class: 'menu' },
+      m.setName !== null || m.setFace !== null ? h('button', { class: 'link', onclick: act(async () => { await put(null, null); $('sheet').close(); await refresh() }) }, 'Volver a lo que eligió') : '',
+      h('button', { class: 'link bad', onclick: () => confirmDo(`${m.name} dejará de ver la lista y se quitará lo que tenía apuntado.`, 'Quitar', async () => { await change('DELETE', `members/${m.id}`); $('sheet').close() }) }, 'Quitar del grupo')) })
+}
 async function openGroup() {
   const admin = fam.role === 'admin', links = h('div', { class: 'rows links' })
   const drawLinks = async () => {
@@ -633,11 +717,11 @@ async function openGroup() {
   const me = S.members.find(m => m.id === user.id)
   openDialog('sheet', h('div', { class: 'pad' },
     h('div', { class: 'head' }, h('h2', {}, fam.name), closeButton('sheet')),
+    h('div', { class: 'rows mine' }, h('button', { class: 'row', id: 'me', onclick: editMe }, face(me, 'md'), h('span', {}, me.name, h('span', { class: 'muted' }, 'Tu apodo y tu foto')), icon('next'))),
     admin ? [h('button', { class: 'btn wide', onclick: act(share) }, 'Invitar a alguien'), h('p', { class: 'muted' }, 'Quien tenga el enlace podrá entrar durante 7 días.'), links] : h('p', { class: 'muted' }, 'Para invitar a más gente, pídeselo a quien administra el grupo.'),
     h('h3', {}, 'Personas'),
     h('div', { class: 'rows' }, S.members.map(m => h('div', { class: 'row' }, face(m), h('span', {}, m.name, m.id === user.id ? '\u00a0(tú)' : '', m.role === 'admin' ? h('span', { class: 'muted' }, 'Administra') : ''),
-      m.id === user.id ? h('button', { class: 'link', onclick: () => askText('¿Cómo quieres que te vean?', me.name, 30, 'Guardar', async name => { await api('PATCH', 'me', { name }); user.name = name; $('sheet').close(); await refresh() }) }, 'Cambiar nombre')
-        : admin ? h('button', { class: 'link', onclick: () => confirmDo(`${m.name} dejará de ver la lista y se quitará lo que tenía apuntado.`, 'Quitar', async () => { await change('DELETE', `members/${m.id}`); $('sheet').close() }) }, 'Quitar') : ''))),
+      admin && m.id !== user.id ? h('button', { class: 'link', 'aria-label': `Editar a ${m.name}`, onclick: () => editMember(m) }, 'Editar') : ''))),
     h('h3', {}, 'Tus grupos'),
     h('div', { class: 'rows' }, families.map(f => h('div', { class: 'row' }, h('span', {}, f.name), f.id === fam.id ? h('span', { class: 'muted' }, 'Abierto') : h('button', { class: 'link', onclick: act(async () => { await openFamily(f.id); $('sheet').close() }) }, 'Abrir'))),
       h('div', { class: 'row' }, h('button', { class: 'link', onclick: newGroup }, 'Crear otro grupo'))),

@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 import schema from '../migrations/0001_init.sql'
 import seed from '../migrations/0002_catalog.sql'
 import categories from '../migrations/0003_categories.sql'
+import profiles from '../migrations/0004_profiles.sql'
 import { api, cleanUp } from './api'
 import { Bindings, Db, Env, Limiter, Result, Statement } from './http'
 
@@ -40,7 +41,7 @@ export class Store extends DurableObject<Bindings> {
     super(ctx, env)
     const sql = ctx.storage.sql
     // The seed has one statement per line, run one by one: SQLite limits the length of each call.
-    const steps = [[schema], seed.split('\n').filter(l => l.startsWith('INSERT')), [categories]]
+    const steps = [[schema], seed.split('\n').filter(l => l.startsWith('INSERT')), [categories], [profiles]]
     ctx.storage.transactionSync(() => {
       sql.exec('CREATE TABLE IF NOT EXISTS applied (step INTEGER PRIMARY KEY)')
       const done = Number(sql.exec('SELECT COUNT(*) n FROM applied').one().n)

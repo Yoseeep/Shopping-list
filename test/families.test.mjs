@@ -63,3 +63,75 @@ test('group limit', async () => {
   for (let i = 0; i < 11; i++) r = await p.call('POST', 'families', { name: 'g' + i })
   assert.equal(r.status, 409)
 })
+const JPG = new Uint8Array([0xff, 0xd8, 0xff, 7])
+const look = async (who, f, id) => { const m = (await who.call('GET', `f/${f}/state`)).data.members.find(m => m.id === id); return [m.name, m.emoji, m.photoId] }
+test('profile: nickname, emoji and photo reach the group, one takes the place of the other', async () => {
+  const { a, b, f } = await setup(), seen = () => look(b, f, a.id)
+  assert.deepEqual(await seen(), ['Marta', '', null])
+  const rev = (await b.call('GET', `f/${f}/state`)).data.rev
+  assert.equal((await a.call('PATCH', `f/${f}/profile`, { name: 'La Jefa 👑', emoji: '👩‍🍳' })).status, 200)
+  assert.deepEqual(await seen(), ['La Jefa 👑', '👩‍🍳', null])
+  assert.ok((await b.call('GET', `f/${f}/state`)).data.rev > rev)
+  const p1 = (await a.call('PUT', `f/${f}/profile/photo`, JPG)).data.id, p2 = (await a.call('PUT', `f/${f}/profile/photo`, JPG)).data.id
+  assert.deepEqual(await seen(), ['La Jefa 👑', '', p2])
+  assert.equal((await b.call('GET', `f/${f}/faces/${p1}`)).status, 404)
+  const r = await b.call('GET', `f/${f}/faces/${p2}`)
+  assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/jpeg'); assert.match(r.headers.get('cache-control'), /private/)
+  await a.call('PATCH', `f/${f}/profile`, { name: 'Marta B' })
+  assert.deepEqual(await seen(), ['Marta B', '', p2], 'the name alone does not touch the photo')
+  await a.call('PATCH', `f/${f}/profile`, { emoji: '' })
+  assert.deepEqual(await seen(), ['Marta B', '', null])
+  assert.equal((await b.call('GET', `f/${f}/faces/${p2}`)).status, 404)
+})
+test('profile: each group has its own, and the invitation is signed with the one of its group', async () => {
+  const { a, b, out, f, inv } = await setup(), g = (await a.call('POST', 'families', { name: 'Piso' })).data.id
+  await a.call('PATCH', `f/${f}/profile`, { name: 'Mamá', emoji: '🐻' }); const id = (await a.call('PUT', `f/${g}/profile/photo`, JPG)).data.id
+  assert.deepEqual(await look(b, f, a.id), ['Mamá', '🐻', null])
+  assert.deepEqual(await look(a, g, a.id), ['Marta', '', id])
+  assert.equal((await b.call('GET', `f/${f}/faces/${id}`)).status, 404, 'the photo of one group does not open from another')
+  assert.equal((await out.call('POST', 'invites/look', { token: inv.token })).data.by, 'Mamá')
+})
+test('profile: only one real emoji, only real and small photos', async () => {
+  const { a, out, f } = await setup()
+  for (const emoji of ['a', '🍕🍕', '<b>', 5, null, '1']) assert.equal((await a.call('PATCH', `f/${f}/profile`, { emoji })).status, 400, String(emoji))
+  assert.equal((await a.call('PATCH', `f/${f}/profile`, {})).status, 400)
+  assert.equal((await a.call('PUT', `f/${f}/profile/photo`, new TextEncoder().encode('<svg onload=alert(1)>'))).status, 415)
+  const big = new Uint8Array(100_001); big.set(JPG); assert.equal((await a.call('PUT', `f/${f}/profile/photo`, big)).status, 413)
+  assert.equal((await out.call('PATCH', `f/${f}/profile`, { name: 'X' })).status, 404)
+  assert.equal((await out.call('PUT', `f/${f}/profile/photo`, JPG)).status, 404)
+})
+test('profile: outsiders never see a photo, and it is deleted on leaving the group or the account', async () => {
+  const { a, b, out, f } = await setup(), id = (await a.call('PUT', `f/${f}/profile/photo`, JPG)).data.id
+  assert.equal((await out.call('GET', `f/${f}/faces/${id}`)).status, 404)
+  await b.call('PUT', `f/${f}/profile/photo`, JPG)
+  await b.call('DELETE', `f/${f}/members/${b.id}`)
+  assert.equal(await db.prepare('SELECT 1 FROM profiles WHERE user_id = ?').bind(b.id).first(), null)
+  await a.call('DELETE', 'me')
+  assert.equal(await db.prepare('SELECT 1 FROM profiles WHERE user_id = ?').bind(a.id).first(), null)
+})
+test('the admin changes how someone looks, only in that group, and it stays', async () => {
+  const { a, b, out, f, inv } = await setup(), g = (await b.call('POST', 'families', { name: 'De Ana' })).data.id
+  await b.call('PATCH', `f/${f}/profile`, { name: 'Feo' }); await b.call('PATCH', `f/${g}/profile`, { name: 'Feo' })
+  const p1 = (await b.call('PUT', `f/${f}/profile/photo`, JPG)).data.id
+  assert.equal((await a.call('PUT', `f/${f}/members/${b.id}`, { name: 'Ana', face: '' })).status, 200)
+  assert.deepEqual(await look(a, f, b.id), ['Ana', '', null])
+  assert.equal((await a.call('GET', `f/${f}/faces/${p1}`)).status, 404)
+  assert.equal((await b.call('GET', `f/${f}/faces/${p1}`)).status, 200, 'the owner still sees it')
+  assert.deepEqual((await b.call('GET', `f/${f}/state`)).data.members.find(m => m.id === b.id).own, { name: 'Feo', emoji: '', photoId: p1 })
+  assert.equal((await look(b, g, b.id))[0], 'Feo')
+  await b.call('PATCH', `f/${f}/profile`, { name: 'Más feo', emoji: '💩' })
+  assert.deepEqual(await look(a, f, b.id), ['Ana', '', null])
+  await b.call('DELETE', `f/${f}/members/${b.id}`); await b.call('POST', 'invites/accept', { token: inv.token })
+  assert.equal((await look(a, f, b.id))[0], 'Ana', 'leaving and coming back does not undo it')
+  await out.call('POST', 'invites/accept', { token: inv.token })
+  const m = (await out.call('GET', `f/${f}/state`)).data.members.find(m => m.id === b.id); assert.ok(!('setName' in m) && !('own' in m))
+  await b.call('PATCH', `f/${f}/profile`, { name: 'Anita' }); await a.call('PUT', `f/${f}/members/${b.id}`, { name: null, face: null })
+  assert.deepEqual(await look(a, f, b.id), ['Anita', '', null])
+})
+test('only the admin changes how others look, and only people of the group', async () => {
+  const { a, b, out, f } = await setup(), body = { name: 'X', face: '' }
+  for (const id of [a.id, b.id]) assert.equal((await b.call('PUT', `f/${f}/members/${id}`, body)).status, 403)
+  assert.equal((await out.call('PUT', `f/${f}/members/${b.id}`, body)).status, 404)
+  assert.equal((await a.call('PUT', `f/${f}/members/${out.id}`, body)).status, 404)
+  for (const bad of [{ name: '', face: null }, { name: 'X' }, { name: null, face: 'hola' }]) assert.equal((await a.call('PUT', `f/${f}/members/${b.id}`, bad)).status, 400)
+})
