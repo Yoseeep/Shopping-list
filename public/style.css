@@ -123,8 +123,8 @@ span.pic{background:var(--bg);color:var(--soft)}
 .empty p{color:var(--soft);max-width:32ch;margin:0 auto}
 main>.muted{padding:18px 14px 0;font-size:calc(15px*var(--t))}
 
-/* The room under the buttons: enough on its own, and past the strip for gestures when the page is drawn behind it. */
-:root{--foot:max(28px,calc(14px + env(safe-area-inset-bottom)))}
+/* The room under the buttons: as little as possible, only what the phone needs for its own strip when the page is drawn behind it. */
+:root{--foot:max(8px,env(safe-area-inset-bottom))}
 .dock{position:fixed;inset-inline:0;bottom:0;padding:26px 0 var(--foot);background:linear-gradient(transparent,var(--bg) 70%);pointer-events:none;z-index:2}
 #plus{pointer-events:auto;display:flex;align-items:center;justify-content:space-between;width:100%;min-height:56px;background:var(--card);color:var(--soft);border-radius:17px;padding:0 7px 0 18px;box-shadow:0 5px 22px light-dark(#1b1d2224,#0009)}
 #plus i{width:44px;height:42px;border-radius:12px;background:var(--act);color:var(--actink);display:grid;place-items:center}
