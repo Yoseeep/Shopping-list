@@ -65,7 +65,7 @@ img,svg{display:block}
 .tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--seg);border-radius:13px;padding:3px}
 .tabs button{border-radius:10px;font-weight:600;font-size:calc(15px*var(--t));color:var(--soft)}
 .tabs [aria-pressed=true]{background:light-dark(#fff,#41444f);color:var(--ink);box-shadow:0 1px 3px #0000001f}
-main.list{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+main.list{padding-bottom:calc(96px + var(--foot))}
 .chips{display:flex;scroll-padding-inline:16px;gap:8px;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding:8px 16px 2px}
 .chips button{flex:none;padding:0 15px;border-radius:13px;background:var(--card);font-weight:500}
 .chips [aria-pressed=true]{background:var(--act);color:var(--actink);font-weight:600}
@@ -123,7 +123,9 @@ span.pic{background:var(--bg);color:var(--soft)}
 .empty p{color:var(--soft);max-width:32ch;margin:0 auto}
 main>.muted{padding:18px 14px 0;font-size:calc(15px*var(--t))}
 
-.dock{position:fixed;inset-inline:0;bottom:0;padding:26px 0 calc(16px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 70%);pointer-events:none;z-index:2}
+/* The room under the buttons: enough on its own, and past the strip for gestures when the page is drawn behind it. */
+:root{--foot:max(28px,calc(14px + env(safe-area-inset-bottom)))}
+.dock{position:fixed;inset-inline:0;bottom:0;padding:26px 0 var(--foot);background:linear-gradient(transparent,var(--bg) 70%);pointer-events:none;z-index:2}
 #plus{pointer-events:auto;display:flex;align-items:center;justify-content:space-between;width:100%;min-height:56px;background:var(--card);color:var(--soft);border-radius:17px;padding:0 7px 0 18px;box-shadow:0 5px 22px light-dark(#1b1d2224,#0009)}
 #plus i{width:44px;height:42px;border-radius:12px;background:var(--act);color:var(--actink);display:grid;place-items:center}
 
@@ -201,7 +203,7 @@ label>input,label>textarea{margin-top:5px;color:var(--ink);font-size:calc(16px*v
 .menu>*{color:var(--ink);font-weight:500;min-height:52px;display:flex;align-items:center;text-decoration:none}
 .menu>*+*{border-top:1px solid var(--line)}
 .menu .bad{color:var(--bad)}
-#toast{position:fixed;left:16px;right:16px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:9;margin:auto;max-width:440px;background:light-dark(#1b1d22,#f1f2f6);color:light-dark(#fff,#1b1d22);border-radius:16px;padding:4px 8px 4px 18px;display:none;align-items:center;justify-content:space-between;gap:12px;min-height:54px;border:0}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(70px + var(--foot));z-index:9;margin:auto;max-width:440px;background:light-dark(#1b1d22,#f1f2f6);color:light-dark(#fff,#1b1d22);border-radius:16px;padding:4px 8px 4px 18px;display:none;align-items:center;justify-content:space-between;gap:12px;min-height:54px;border:0}
 #toast.on{display:flex}
 #toast button{color:light-dark(#c3b5ff,#5236c4);font-weight:600;padding-inline:12px;flex:none}
 .doc{max-width:640px;margin:auto;padding:40px 20px 80px}
@@ -264,9 +266,9 @@ label>input,label>textarea{margin-top:5px;color:var(--ink);font-size:calc(16px*v
 .chips{margin-inline:-16px;padding-block:10px 4px}
 .chips button{border-radius:22px;padding-inline:17px}
 .chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
-main.list{padding-bottom:calc(128px + env(safe-area-inset-bottom))}
-.dock{padding:34px 0 calc(18px + env(safe-area-inset-bottom));background:none}
-.dock::before{content:"";position:absolute;inset:0;z-index:-1;-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);background:linear-gradient(transparent,color-mix(in srgb,var(--bg) 60%,transparent));-webkit-mask:linear-gradient(transparent,#000 55%);mask:linear-gradient(transparent,#000 55%)}
+main.list{padding-bottom:calc(110px + var(--foot))}
+.dock{padding-top:34px;background:none}
+.dock::before{content:"";position:absolute;inset:0;z-index:-1;-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);background:linear-gradient(transparent,color-mix(in srgb,var(--bg) 60%,transparent) 55%,var(--bg));-webkit-mask:linear-gradient(transparent,#000 55%);mask:linear-gradient(transparent,#000 55%)}
 .dock>.col{display:flex;justify-content:space-between;gap:12px;align-items:center}
 .dock .tabs{pointer-events:auto;border-radius:34px;padding:4px;grid-template-columns:repeat(2,minmax(0,96px))}
 .dock .tabs button{display:grid;justify-items:center;align-content:center;gap:2px;min-height:56px;border-radius:30px;font-size:calc(12px*min(var(--t),1.25));font-weight:600;color:var(--ink);padding-inline:4px}
@@ -283,7 +285,7 @@ main.list{padding-bottom:calc(128px + env(safe-area-inset-bottom))}
 #sheet,#ask{background:color-mix(in srgb,var(--bg) 74%,transparent);-webkit-backdrop-filter:blur(40px) saturate(1.8);backdrop-filter:blur(40px) saturate(1.8);box-shadow:inset 0 0 0 1px light-dark(#ffffff99,#ffffff1f)}
 .search .box{border-radius:26px}.search input{background:none;border-radius:26px}
 .size{border-radius:26px}.size button{border-radius:23px}
-#toast{bottom:calc(98px + env(safe-area-inset-bottom));border-radius:28px;padding-left:22px}
+#toast{bottom:calc(80px + var(--foot));border-radius:28px;padding-left:22px}
 }
 @media (prefers-reduced-transparency:reduce){:root[data-theme=apple]{--glass:var(--card)}[data-theme=apple] :is(#sheet,#ask,.search){background:var(--bg)}}
 @media (prefers-reduced-motion:no-preference){[data-theme=apple] dialog[open]::backdrop{animation:dim .3s ease-out}@keyframes dim{from{opacity:0}}}

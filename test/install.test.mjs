@@ -14,3 +14,6 @@ test('iPhone finds its own icon, without transparency: it paints that black', ()
   const href = /<link rel="apple-touch-icon" href="([^"]+)">/.exec(file('/index.html'))?.[1]
   assert.ok(href); assert.deepEqual(png(href), { size: '180x180', clear: false })
 })
+test('Android colours the strip under the app like the phone, not with one colour fixed for every theme', () => {
+  assert.equal(JSON.parse(file('/manifest.webmanifest')).theme_color, undefined)
+})
