@@ -1,3 +1,4 @@
+import { CATALOG_ID, shopOf } from './shops'
 import { bump, Member } from './families'
 import { Env, HttpError, Statement, User, integer, json, norm, readBytes, readJson, reply, text } from './http'
 
@@ -35,7 +36,7 @@ export async function addItem(req: Request, env: Env, f: string, user: User): Pr
   } else {
     const name = text(body.name, 'Nombre', 80), detail = text(body.detail, 'Formato', 60, false)
     const catalogId = body.catalogId ?? '', photo = body.catalogPhoto ?? ''
-    if (typeof catalogId !== 'string' || !/^[\d.]{0,12}$/.test(catalogId)) throw new HttpError(400, 'Producto no válido.')
+    if (typeof catalogId !== 'string' || !CATALOG_ID.test(catalogId)) throw new HttpError(400, 'Producto no válido.')
     if (typeof photo !== 'string' || !/^([0-9a-f]{32}\.(jpe?g|png))?$/.test(photo)) throw new HttpError(400, 'Foto no válida.')
     const key = norm(name)
     const found = catalogId
@@ -48,7 +49,7 @@ export async function addItem(req: Request, env: Env, f: string, user: User): Pr
       productId = crypto.randomUUID()
       before.push(env.DB.prepare('INSERT INTO products (id, family_id, name, norm, detail, catalog_id, catalog_photo, last_used) VALUES (?,?,?,?,?,?,?,?)')
         .bind(productId, f, name, key, detail, catalogId, catalogId ? photo : '', now))
-      if (catalogId) before.push(env.DB.prepare("INSERT INTO prices (product_id, store, updated_at) VALUES (?, 'Mercadona', ?)").bind(productId, now))
+      if (catalogId) before.push(env.DB.prepare("INSERT INTO prices (product_id, store, updated_at) VALUES (?, ?, ?)").bind(productId, shopOf(catalogId), now))
     }
   }
   const r = await env.DB.batch<{ id: string }>([

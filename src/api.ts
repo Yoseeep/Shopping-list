@@ -1,5 +1,6 @@
 import * as auth from './auth'
 import * as catalog from './catalog'
+import { getShop } from './shops'
 import * as fam from './families'
 import { Env, HttpError, json, throttle } from './http'
 import * as list from './list'
@@ -25,7 +26,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     case 'PATCH me': return fam.renameMe(req, env, user)
     case 'DELETE me': return fam.deleteMe(env, user)
     case 'POST families': return fam.createFamily(req, env, user)
-    case 'GET catalog': await throttle(env.USER_LIMIT, `catalog:${user.id}`); return catalog.getCatalog(req, env)
+    case 'GET catalog': await throttle(env.USER_LIMIT, `catalog:${user.id}`); { const shop = new URL(req.url).searchParams.get('shop'); return shop === null ? catalog.getCatalog(req, env) : getShop(req, shop) }
     case 'POST invites/look': case 'POST invites/accept':
       await throttle(env.AUTH_LIMIT, `invite:${user.id}`)
       return at === 'POST invites/look' ? fam.lookInvite(req, env) : fam.acceptInvite(req, env, user)
