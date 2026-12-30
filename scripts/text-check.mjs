@@ -30,6 +30,7 @@ try{
    const lines=[];for(const y of words){if(!lines.length||Math.abs(lines.at(-1)[0]-y)>6)lines.push([y,0]);lines.at(-1)[1]++}
    if(cut)out.push('CORTADA '+e.textContent);else if(lines.length>1&&lines.at(-1)[1]===1)out.push((words.length===2?'dos ':'SUELTA ')+e.textContent)
   }
+  for(const e of top.querySelectorAll('.done .name .pair'))if(!getComputedStyle(e).textDecorationLine.includes('line-through'))out.push('SIN TACHAR '+e.textContent)
   if(document.documentElement.scrollWidth>innerWidth)out.push('ANCHO '+document.documentElement.scrollWidth)
   for(const e of top.querySelectorAll('.item,.cell')){const st=e.querySelector(':scope>.stepper');if(st){const q=st.getBoundingClientRect();for(const x of e.querySelectorAll('.under i,.name')){const r=document.createRange();r.selectNodeContents(x);for(const z of r.getClientRects())if(z.right>q.left+1&&z.left<q.right&&z.bottom>q.top+2&&z.top<q.bottom-2){out.push('TAPADO '+x.textContent);break}}}}
   return out})
@@ -38,7 +39,7 @@ try{
  const tour=async(g,T,Z,W)=>{const k=`${T}/${Z||'n'}/${W}`,pic=q=>W===390?g.screenshot({path:`tmp/t-${T}-${Z||'n'}-${q}.png`}):0
   await g.setViewport({width:W,height:844,deviceScaleFactor:W===390?2:1,isMobile:true,hasTouch:true})
   await js(g,Z=>localStorage.setItem('text',Z),Z);await g.reload();await g.waitForSelector('.item');await wait(700)
-  bad(k+' lista',await audit(g));await pic('lista')
+  bad(k+' lista',await audit(g));await pic('lista');if(W===390){await js(g,()=>document.querySelector('.done').scrollIntoView({block:'center'}));await pic('comprado');await js(g,()=>scrollTo(0,0))}
   await click(g,'#edit');await wait(60);bad(k+' editar',await audit(g));await pic('editar');await click(g,'#edit')
   await g.waitForNetworkIdle({idleTime:300});await g.setOfflineMode(true);await wait(200);await js(g,()=>dispatchEvent(new Event('offline')));await g.waitForSelector('#offline');bad(k+' sin cobertura',await audit(g));await pic('sin-cobertura');await click(g,'#plus');await wait(60);bad(k+' aviso',await g.evaluate(()=>{const e=document.querySelector('#toast.on span'),r=document.createRange(),t=e.firstChild,i=t.data.search(/\S+$/);r.setStart(t,i);r.setEnd(t,t.length);const y=r.getBoundingClientRect().top;r.setStart(t,Math.max(0,t.data.slice(0,i-1).search(/\S+$/)));r.setEnd(t,i-1);return Math.abs(r.getBoundingClientRect().top-y)>6?['SUELTA '+t.data]:[]}));await g.setOfflineMode(false);await js(g,()=>dispatchEvent(new Event('online')));await g.waitForFunction(()=>!document.querySelector('#offline'))
   await click(g,'#tab-store');await wait(60);bad(k+' súper',await audit(g));await pic('super');await click(g,'#tab-person')
