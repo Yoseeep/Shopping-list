@@ -5,6 +5,7 @@ Lista compartida por grupos, con historial para no volver a escribir lo mismo, f
 - `src/`: servidor (Cloudflare Workers con su propia base de datos SQLite). `public/`: la app, sin compilar.
 - `npm run dev`: abrir en local. `npm test`: pruebas. `npm run check`: tipos.
 - Se publica solo al importar el repositorio en Cloudflare con el nombre `shopping-list`. Las tablas y el catálogo se crean al abrir la app por primera vez.
+- Sin cobertura se abre, enseña lo que falta por comprar y deja marcarlo. `public/sw.js` guarda los archivos de la app (si `app.js` importa uno nuevo, hay que añadirlo a `FILES`) y `public/offline.js`, la lista y lo marcado sin enviar. `node scripts/offline-check.mjs` lo prueba cortando la conexión.
 - Se instala desde el navegador (`public/manifest.webmanifest` y los `icon-*.png`, hechos a partir de `icon.svg`). El aviso «Instalar» sale en el móvil al entrar y también está en los ajustes del grupo.
 
 Los productos de Mercadona vienen de [datania/mercadona-catalog](https://github.com/datania/mercadona-catalog) (MIT). Las fotos y las marcas son de sus dueños. Proyecto sin relación con ningún supermercado.

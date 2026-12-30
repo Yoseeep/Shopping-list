@@ -23,7 +23,7 @@ try{
  for (const x of ['Aceite de oliva virgen extra Hacendado','Detergente ropa','Papel higiénico','Champú','Tomate frito','Queso curado mezcla','Zumo']) await add(n,x)
  const own=await call(a,'POST',`f/${f}/items`,{name:'Pan de la esquina'});await call(a,'PUT',`f/${f}/products/${own.productId}/prices`,{store:'Lidl',cents:280,place:'pasillo 3'});await call(a,'PUT',`f/${f}/products/${own.productId}/prices`,{store:'Aldi',cents:310,place:''})
  const audit=g=>g.evaluate(()=>{const out=[],top=[...document.querySelectorAll('dialog[open]')].pop()??document.querySelector('#app')
-  for(const e of top.querySelectorAll('.name,.under i,.price,p,h1,h2,h3,.btn,.link,.menu>*,.row>span:not(.who),.aisle>span:not(.pic),.chips button,.tabs button,.size button,.more,label,.store>b,.store>b span,#plus')){
+  for(const e of top.querySelectorAll('.name,.under i,.price,p,h1,h2,h3,.btn,.link,.menu>*,.row>span:not(.who),.aisle>span:not(.pic),.chips button,.tabs button,.size button,.more,label,.store>b,.store>b span,#plus,#offline span')){
    if(!e.offsetParent||e.closest('.pic'))continue
    const w=document.createTreeWalker(e,NodeFilter.SHOW_TEXT),words=[];let cut=false
    for(let t;t=w.nextNode();){if(e.matches('.store>b,.row>span')&&t.parentElement!==e)continue;for(const m of t.data.matchAll(/[^\s\u00a0]+/g)){const r=document.createRange();r.setStart(t,m.index);r.setEnd(t,m.index+m[0].length);const c=r.getClientRects();if(c.length){words.push(Math.round(c[c.length-1].bottom));if(new Set([...c].map(q=>Math.round(q.bottom))).size>1)cut=true}}}
@@ -40,6 +40,7 @@ try{
   await js(g,(T,Z)=>{localStorage.setItem('theme',T);localStorage.setItem('text',Z)},T,Z);await g.reload();await g.waitForSelector('.item');await wait(700)
   bad(k+' lista',await audit(g));await pic('lista')
   await click(g,'#edit');await wait(60);bad(k+' editar',await audit(g));await pic('editar');await click(g,'#edit')
+  await g.setOfflineMode(true);await js(g,()=>dispatchEvent(new Event('offline')));await g.waitForSelector('#offline');bad(k+' sin cobertura',await audit(g));await pic('sin-cobertura');await click(g,'#plus');await wait(60);bad(k+' aviso',await g.evaluate(()=>{const e=document.querySelector('#toast.on span'),r=document.createRange(),t=e.firstChild,i=t.data.search(/\S+$/);r.setStart(t,i);r.setEnd(t,t.length);const y=r.getBoundingClientRect().top;r.setStart(t,Math.max(0,t.data.slice(0,i-1).search(/\S+$/)));r.setEnd(t,i-1);return Math.abs(r.getBoundingClientRect().top-y)>6?['SUELTA '+t.data]:[]}));await g.setOfflineMode(false);await js(g,()=>dispatchEvent(new Event('online')));await g.waitForFunction(()=>!document.querySelector('#offline'))
   await click(g,'#tab-store');await wait(60);bad(k+' súper',await audit(g));await pic('super');await click(g,'#tab-person')
   await click(g,'#plus');await g.waitForSelector('.aisle');await wait(300);bad(k+' añadir',await audit(g));await pic('anadir')
   await click(g,'.aisle');await wait(120);bad(k+' sección',await audit(g));await g.type('#add input','leche');await wait(120);bad(k+' buscar',await audit(g));await pic('buscar');await js(g,()=>document.querySelector('#add').close())
