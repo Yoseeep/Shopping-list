@@ -1,4 +1,5 @@
 import { draw, known as drawable } from './draw.js'
+import * as kept from './offline.js'
 import { sorter } from './aisles.js'
 // Every piece of user text reaches the page through h(), which only ever creates text nodes.
 const $ = id => document.getElementById(id)
@@ -33,7 +34,7 @@ const OLD = 60 * 86400000
 const norm = s => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
 const euro = c => (c / 100).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
 const day = t => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })
-const memo = { get: k => { try { return localStorage.getItem(k) } catch { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } } }
+const memo = { get: k => { try { return localStorage.getItem(k) } catch { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }, del: k => { try { localStorage.removeItem(k) } catch { /* private mode */ } } }
 
 // Text size, kept on this device only: each person chooses it on their own phone.
 let textSize = memo.get('text') ?? ''
@@ -55,16 +56,85 @@ let user = null, families = [], fam = null, S = null, view = 'person', store = m
 const SHOPS = [['', 'Mercadona'], ['a', 'Aldi'], ['j', 'El Jamón'], ['l', 'Lidl'], ['c', 'Carrefour'], ['m', 'MAS']] // the letter starts the ids of its products
 const shopOf = id => (SHOPS.find(s => s[0] && id.startsWith(s[0] + ':')) ?? SHOPS[0])[1]
 let catalogs = new Map(), byId = new Map(), sectionOf = new Map(), shop = memo.get('shop') ?? 'Mercadona', polling = null, toastTimer = 0
+const dates = new Map() // when the prices of each shop were read
 
+/* ---------- Without coverage ---------- */
+const read = k => { try { return JSON.parse(memo.get(k)) } catch { return null } }
+let offline = false, borrowed = false // whether the last request failed, and whether what shows came from the phone and not from the server
+let pending = read('pending') ?? { user: '', list: [] } // ticks the server does not know yet
+const NO_NET = 'No hay cobertura. Prueba otra vez cuando\u00a0vuelva.'
+const keepPending = list => { pending = { user: user.id, list }; list.length ? memo.set('pending', JSON.stringify(pending)) : memo.del('pending') }
+const keepList = () => { if (S && user) memo.set('list', JSON.stringify(kept.pack({ ...S, prices: [...S.prices.values()].flat() }, user, fam, { byId, sectionOf, dates }, pending.list))) }
+const forget = () => { memo.del('list'); memo.del('pending'); pending = { user: '', list: [] } }
+function setOffline(v) {
+  if (offline === v) return
+  offline = v
+  if (S && user) render()
+  if (!v && user) catchUp().catch(() => {})
+}
+/** Loads what could not be loaded while there was no coverage. */
+async function catchUp() {
+  loadCatalog()
+  if (!borrowed) return
+  borrowed = false
+  try { const me = await api('GET', 'me'); user = me.user; families = me.families; fam = families.find(f => f.id === fam?.id) ?? fam } catch (e) { borrowed = true; throw e }
+  await askInvite()
+}
+/** Opens the list kept in the phone. False when there is none. */
+function openKept() {
+  const k = kept.unpack(read('list'))
+  if (!k) return false
+  user = k.user; fam = k.fam; families = [fam]; borrowed = offline = true
+  useRows(k); S = shape(k.state); render(); start()
+  return true
+}
+function useRows(k) {
+  for (const r of k.rows) if (!byId.has(r[0])) byId.set(r[0], r)
+  for (const [id, name] of k.sections) if (!sectionOf.has(id)) sectionOf.set(id, name)
+  for (const [name, at] of k.dates) if (!dates.has(name)) dates.set(name, at)
+}
+/** For what cannot be done without coverage: says so instead of opening something that would not work. */
+const online = fn => () => offline ? toast('No hay cobertura. Puedes ver la lista y marcar lo\u00a0comprado.') : fn()
+const offlineNotice = () => {
+  const n = pending.list.filter(p => p.f === fam.id).length
+  return offline ? h('div', { class: 'col' }, h('p', { class: 'offline', id: 'offline', role: 'status' }, h('b', {}, 'Sin cobertura'),
+    h('span', {}, n ? `${n === 1 ? 'Un cambio se guardará' : `${n} cambios se guardarán`} al\u00a0volver.` : 'Puedes ver la lista y marcar lo\u00a0comprado.'))) : ''
+}
+/** Sends the ticks made without coverage. One that the server refuses (someone took it off the list) is dropped. */
+async function sendPending() {
+  for (const p of [...pending.list]) {
+    try { await api('PATCH', `f/${p.f}/items/${p.id}`, { done: p.done }) } catch (e) {
+      if (e.offline || e.status === 401) throw e
+      if (e.status === 429 || e.status >= 500) return
+      if (S) S.rev = 0 // what shows is wrong: ask for everything again
+    }
+    keepPending(pending.list.filter(q => q !== p))
+  }
+}
+/** Ticks something or undoes it. It shows and is kept at once, and reaches the server now or when the coverage is back. */
+async function setDone(i, done) {
+  keepPending(kept.mark(pending.list, fam.id, i.id, done, Date.now()))
+  S.items = kept.overlay(S.items, pending.list, fam.id); keepList()
+  const sent = refresh().catch(e => { if (!e.offline) throw e })
+  sent.catch(() => {}) // it may still fail after nobody waits for it
+  if (!offline) await Promise.race([sent, new Promise(ok => setTimeout(ok, 1000))]) // a network that hangs is not waited for
+  if (S && user) render()
+}
+
+/** Without an answer in this time, it counts as no coverage: inside a shop, requests often just hang. */
+const patience = () => !S ? (memo.get('list') ? 3000 : 15000) : offline || borrowed ? 5000 : 10000
 async function api(method, path, body) {
-  const raw = body instanceof Blob
-  let r
+  const raw = body instanceof Blob, big = raw || path.startsWith('catalog')
+  let r, d
+  const lost = () => { setOffline(true); return Object.assign(new Error(NO_NET), { offline: true }) }
   try {
-    r = await fetch('/api/' + path, { method, body: body === undefined ? undefined : raw ? body : JSON.stringify(body), headers: body === undefined ? {} : { 'content-type': raw ? body.type : 'application/json' } })
-  } catch { throw new Error('No hay conexión. Prueba otra vez.') }
-  if (r.status === 401 && user) { stop(); user = null; showLogin('Tu sesión ha terminado. Vuelve a entrar.') }
+    r = await fetch('/api/' + path, { method, signal: big ? undefined : AbortSignal.timeout(patience()), body: body === undefined ? undefined : raw ? body : JSON.stringify(body), headers: body === undefined ? {} : { 'content-type': raw ? body.type : 'application/json' } })
+    if (r.status !== 204) d = await r.json().catch(e => { if (r.ok || e.name !== 'SyntaxError') throw e; return {} })
+  } catch { throw lost() }
+  setOffline(false)
+  if (r.status === 401) memo.del('list')
+  if (r.status === 401 && user) { stop(); user = null; S = null; showLogin('Tu sesión ha terminado. Vuelve a entrar.') }
   if (r.status === 204) return null
-  const d = await r.json().catch(() => ({}))
   if (!r.ok) throw Object.assign(new Error(d.error ?? 'Algo ha fallado. Prueba otra vez.'), { status: r.status })
   return d
 }
@@ -105,9 +175,12 @@ const closeButton = id => h('button', { class: 'round', 'aria-label': 'Cerrar', 
 
 /* ---------- Sign-in ---------- */
 let gsi
-const loadGoogle = () => gsi ??= new Promise((ok, no) => document.head.append(h('script', { src: gsiUrl(), async: true, onload: ok, onerror: () => { gsi = undefined; no(new Error('No se ha podido cargar el acceso de Google. ¿Tienes un bloqueador?')) } })))
-const policy = globalThis.trustedTypes?.createPolicy('app', { createScriptURL: u => { if (u !== 'https://accounts.google.com/gsi/client') throw new TypeError(u); return u } })
-const gsiUrl = () => policy ? policy.createScriptURL('https://accounts.google.com/gsi/client') : 'https://accounts.google.com/gsi/client'
+const loadGoogle = () => gsi ??= new Promise((ok, no) => document.head.append(h('script', { src: scriptUrl(SCRIPTS[0]), async: true, onload: ok, onerror: () => { gsi = undefined; no(new Error('No se ha podido cargar el acceso de Google. ¿Tienes un bloqueador?')) } })))
+const SCRIPTS = ['https://accounts.google.com/gsi/client', '/sw.js']
+const policy = globalThis.trustedTypes?.createPolicy('app', { createScriptURL: u => { if (!SCRIPTS.includes(u)) throw new TypeError(u); return u } })
+const scriptUrl = u => policy ? policy.createScriptURL(u) : u
+/** Keeps the files of the app in the phone, so that it opens without coverage. */
+const keepApp = () => navigator.serviceWorker?.register(scriptUrl('/sw.js')).catch(() => { /* it still works with coverage */ })
 
 async function showLogin(message) {
   document.querySelectorAll('dialog[open]').forEach(d => d.close())
@@ -188,35 +261,48 @@ async function askInvite() {
 
 /* ---------- Data ---------- */
 async function boot(open) {
-  const me = await api('GET', 'me')
-  user = me.user; families = me.families
+  let me
+  try { me = await api('GET', 'me') } catch (e) { if ((e.offline || e.status >= 500) && !S && openKept()) return; throw e }
+  user = me.user; families = me.families; borrowed = false
+  if (pending.user !== user.id) keepPending([])
+  const k = kept.unpack(read('list'))
+  if (k?.user.id === user.id) useRows(k); else memo.del('list')
   fam = families.find(f => f.id === (open ?? memo.get('fam'))) ?? families[0] ?? null
   if (!fam && !chosen) await chooseTheme()
-  if (!fam) { stop(); S = null; showFirst() } else await openFamily(fam.id)
+  if (!fam) { stop(); S = null; showFirst() } else try { await openFamily(fam.id) } catch (e) { if ((e.offline || e.status >= 500) && k?.fam.id === fam.id && openKept()) return; throw e }
   loadCatalog()
   await askInvite()
 }
 async function openFamily(id) {
-  stop(); fam = families.find(f => f.id === id); memo.set('fam', id); S = null
-  await refresh(); start()
+  const before = [fam, S]
+  stop(); fam = families.find(f => f.id === id); S = null
+  try { await refresh() } catch (e) { if (before[1]) { [fam, S] = before; if (user) { render(); start() } } throw e }
+  memo.set('fam', id); start()
 }
 async function refresh() {
   if (!fam) return
+  await sendPending()
+  if (!fam) return
   const id = fam.id, d = await api('GET', `f/${id}/state` + (S ? `?rev=${S.rev}` : ''))
-  if (d.same || fam?.id !== id) return
-  S = { ...d, product: new Map(d.products.map(p => [p.id, p])), prices: Map.groupBy ? Map.groupBy(d.prices, p => p.productId) : group(d.prices) }
+  if (d.same || fam?.id !== id || (S && d.rev < S.rev)) return // an older answer may arrive late
+  S = shape(d)
   fam.name = d.name; fam.role = d.role
-  render(); if ($('add').open) drawResults()
+  keepList(); render(); if ($('add').open) drawResults()
 }
+/** The state as the screens use it, with the ticks not sent yet already applied. */
+const shape = d => ({ ...d, items: kept.overlay(d.items, pending.list, fam.id), product: new Map(d.products.map(p => [p.id, p])), prices: Map.groupBy ? Map.groupBy(d.prices, p => p.productId) : group(d.prices) })
 const group = list => { const m = new Map(); for (const p of list) m.set(p.productId, [...(m.get(p.productId) ?? []), p]); return m }
 const start = () => { stop(); polling = setInterval(() => { if (!document.hidden) poll() }, 8000) }
 const stop = () => clearInterval(polling)
 async function poll() {
   try { await refresh() } catch (e) { if (e.status === 404) { toast('Ya no estás en ese grupo.'); await boot() } }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && user && fam) poll() })
-async function loadCatalog() {
-  await Promise.all(SHOPS.map(async ([letter, name]) => {
+const look = () => { if (!document.hidden && user && fam) poll() }
+document.addEventListener('visibilitychange', look); addEventListener('online', look); addEventListener('offline', look)
+let loading = null
+const loadCatalog = () => loading ??= loadShops().finally(() => { loading = null; keepList() })
+async function loadShops() {
+  await Promise.all(SHOPS.filter(([, name]) => !catalogs.has(name)).map(async ([letter, name]) => {
     try {
       const c = await api('GET', letter ? `catalog?shop=${letter}` : 'catalog?v=2'), files = new Map()
       let at = 0
@@ -225,7 +311,8 @@ async function loadCatalog() {
       for (const s of sections) for (const p of s.parts) for (const r of p.rows) sectionOf.set(r[0], `${p.name} ${s.name}`)
       const rows = new Map(c.rows.map(r => [r[0], r]))
       for (const [id, r] of rows) byId.set(id, r)
-      catalogs.set(name, { at: c.at, sections, rows: [...rows.values()].map(r => ({ r, key: norm(r[1] + ' ' + r[3]) })) })
+      dates.set(name, c.at)
+      catalogs.set(name, { sections, rows: [...rows.values()].map(r => ({ r, key: norm(r[1] + ' ' + r[3]) })) })
       if (S) render(); if ($('add').open && (query || name === shop)) drawResults()
     } catch { /* the list works without the catalogue */ }
   }))
@@ -236,7 +323,7 @@ async function change(method, path, body) { const r = await api(method, url(path
 /** Prices of a product. When it comes from a shop's catalogue and that shop publishes a price, that one counts. */
 function pricesOf(p) {
   const row = p.catalogId && byId.get(p.catalogId), from = row && shopOf(p.catalogId)
-  return (S.prices.get(p.id) ?? []).map(x => row && row[2] !== null && x.store === from ? { ...x, cents: row[2], at: catalogs.get(from).at, live: true } : x)
+  return (S.prices.get(p.id) ?? []).map(x => row && row[2] !== null && x.store === from ? { ...x, cents: row[2], at: dates.get(from), live: true } : x)
 }
 const mine = productId => S.items.find(i => i.productId === productId && i.userId === user.id && !i.doneAt)
 
@@ -286,9 +373,9 @@ function line(i, only) {
   const place = only && prices[0]?.place, edit = editing && view === 'person' && i.userId === user.id && !i.doneAt
   const shops = only ? '' : all.length > 1 ? all.map(x => x.cents === null ? x.store : `${x.store} ${euro(x.cents)}`).map(t => t.replaceAll(' ', '\u00a0')).join(', ') : all[0]?.store
   return h('div', { class: 'item' + (i.doneAt ? ' done' : '') + (edit ? ' edit' : '') },
-    h('button', { class: 'tick', id: 't' + i.id, 'aria-label': (i.doneAt ? 'Volver a poner ' : 'Comprado: ') + p.name, onclick: act(() => i.doneAt ? change('PATCH', `items/${i.id}`, { done: false }) : bought(i, p)) }, icon('check')),
+    h('button', { class: 'tick', id: 't' + i.id, 'aria-label': (i.doneAt ? 'Volver a poner ' : 'Comprado: ') + p.name, onclick: act(() => i.doneAt ? setDone(i, false) : bought(i, p)) }, icon('check')),
     picture(p),
-    h('button', { class: 'body', id: 'b' + i.id, onclick: () => openProduct(p.id, i.id) },
+    h('button', { class: 'body', id: 'b' + i.id, onclick: online(() => openProduct(p.id, i.id)) },
       h('span', { class: 'name' }, tidy(p.name)),
       h('span', { class: 'under' }, h('span', {}, [shops, p.detail, place && 'Está en: ' + place, p.note].filter(Boolean).map(t => h('i', {}, amount(t)))), edit ? '' : priceOf(prices, i.qty))),
     edit ? stepper(p, 'l', { productId: p.id }) : '')
@@ -296,8 +383,8 @@ function line(i, only) {
 async function bought(i, p) {
   const row = $('t' + i.id)?.closest('.item')
   row?.classList.add('going') // shows the tick at once, before the server answers
-  try { await change('PATCH', `items/${i.id}`, { done: true }) } catch (e) { row?.classList.remove('going'); throw e }
-  toast(`${p.name}: comprado`, 'Deshacer', () => change('PATCH', `items/${i.id}`, { done: false }))
+  try { await setDone(i, true) } catch (e) { row?.classList.remove('going'); throw e }
+  toast(`${p.name}: comprado`, 'Deshacer', () => setDone(i, false))
 }
 function arranged(items) {
   const by = sorter(order), of = i => { const p = S.product.get(i.productId); return { i, name: p.name, section: sectionOf.get(p.catalogId), at: i.addedAt } }
@@ -334,17 +421,17 @@ function render() {
   let body
   if (!open.length) body = h('div', { class: 'empty' }, h('div', { class: 'badge' }, icon('check')), h('h2', {}, 'No falta nada'), h('p', {}, S.products.length ? 'Toca «Añadir» y elige entre lo que ya habéis comprado otras veces.' : 'Añade lo primero. La próxima vez estará aquí para ponerlo con un toque.'))
   else if (view === 'person') body = people().map(m => block(m.id === user.id ? `${m.name}\u00a0(tú)` : m.name, open.filter(i => i.userId === m.id), undefined,
-    m.id === user.id && h('button', { class: 'link', id: 'edit', 'aria-pressed': String(editing), onclick: () => { editing = !editing; render() } }, editing ? 'Hecho' : 'Editar')))
+    m.id === user.id && h('button', { class: 'link', id: 'edit', 'aria-pressed': String(editing), onclick: () => { if (!editing && offline) return online()(); editing = !editing; render() } }, editing ? 'Hecho' : 'Editar')))
   else body = storeView(open)
   $('app').replaceChildren(
     h('header', { class: 'top col' }, h('div', { class: 'bar' }, h('div', {}, h('h1', {}, fam.name), theme && open.length ? h('p', {}, open.length === 1 ? 'Falta 1 cosa' : `Faltan ${open.length} cosas`) : ''),
-      h('button', { id: 'group', onclick: openGroup, 'aria-label': `Grupo ${fam.name}: personas y ajustes` }, people().slice(0, 4).map(face), S.members.length > 1 ? '' : h('span', { class: 'link' }, 'Invitar'), icon('more')))),
-    installNotice(),
+      h('button', { id: 'group', onclick: online(openGroup), 'aria-label': `Grupo ${fam.name}: personas y ajustes` }, people().slice(0, 4).map(face), S.members.length > 1 ? '' : h('span', { class: 'link' }, 'Invitar'), icon('more')))),
+    offlineNotice() || installNotice(),
     theme ? '' : h('div', { class: 'stick col' }, h('nav', { class: 'tabs', 'aria-label': 'Ver la lista' }, tab('person', 'Por persona'), tab('store', 'Por súper'))),
     h('main', { class: 'list col' }, body, block('Comprado hace poco', done)),
     h('div', { class: 'dock' }, h('div', { class: 'col' }, theme
-      ? [h('nav', { class: 'tabs glass', 'aria-label': 'Ver la lista' }, tab('person', 'Personas'), tab('store', 'Súper')), h('button', { id: 'plus', onclick: openAdd }, icon('plus'), h('span', {}, 'Añadir'))]
-      : h('button', { id: 'plus', onclick: openAdd }, h('span', {}, 'Añadir algo…'), h('i', {}, icon('plus'))))))
+      ? [h('nav', { class: 'tabs glass', 'aria-label': 'Ver la lista' }, tab('person', 'Personas'), tab('store', 'Súper')), h('button', { id: 'plus', onclick: online(openAdd) }, icon('plus'), h('span', {}, 'Añadir'))]
+      : h('button', { id: 'plus', onclick: online(openAdd) }, h('span', {}, 'Añadir algo…'), h('i', {}, icon('plus'))))))
   if (focus && !document.querySelector('dialog[open]')) $(focus)?.focus({ preventScroll: true })
 }
 function storeView(open) {
@@ -542,6 +629,7 @@ function showFirst() {
 }
 async function leave(path, body = {}, method = 'POST') {
   await api(method, path, method === 'POST' ? body : undefined)
+  forget(); keepApp()
   setText(textSize); setOrder(order); if (chosen) setTheme(theme) // signing out clears what the browser kept
   stop(); user = null; S = null; fam = null; globalThis.google?.accounts.id.disableAutoSelect(); await showLogin()
 }
@@ -592,6 +680,7 @@ async function openGroup() {
   if (admin) run(null, drawLinks)
 }
 
+keepApp()
 takeInvite()
 addEventListener('hashchange', () => { takeInvite(); if (user) askInvite() })
 boot().catch(e => e.status === 401 ? showLogin() : ($('app').replaceChildren(h('p', { class: 'wait' }, e.message, h('br'), h('button', { class: 'link', onclick: () => location.reload() }, 'Reintentar')))))

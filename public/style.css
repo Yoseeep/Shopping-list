@@ -50,6 +50,7 @@ img,svg{display:block}
 #sheet h3{margin-inline:2px}
 .who{background:light-dark(#e2dcfa,#3d3468)}
 .install{display:flex;align-items:center;gap:11px;background:var(--card);border-radius:16px;padding:9px 2px 9px 11px;margin-top:14px}
+.offline{background:var(--tint);border-radius:16px;padding:11px 16px;margin-top:14px;line-height:1.3}.offline b{font-weight:600;display:block;color:var(--accent)}.offline span{font-size:calc(15px*var(--t))}
 .install img{border-radius:11px;flex:none}
 .install p{flex:1;line-height:1.2}.install b{font-weight:600;display:block}.install span{color:var(--soft);font-size:calc(14px*var(--t))}
 .install .go{background:var(--act);color:var(--actink);font-weight:600;border-radius:12px;padding-inline:14px;flex:none}
@@ -238,7 +239,7 @@ label>input,label>textarea{margin-top:5px;color:var(--ink);font-size:calc(16px*v
 [data-theme=apple] body{font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;letter-spacing:-.011em}
 [data-theme=apple]{
 .glass,.round,#group,.search .box{background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);box-shadow:inset 0 0 0 1px var(--rim),0 6px 24px var(--lift)}
-.rows,.menu,.steps,.amount,.store,.install{border-radius:26px}
+.rows,.menu,.steps,.amount,.store,.install,.offline{border-radius:26px}
 .bar{padding-top:18px}
 .bar h1{font-size:calc(25px*min(var(--t),1.25));font-weight:700;letter-spacing:-.024em}
 .bar p{color:var(--soft);font-size:calc(15px*var(--t));margin-top:1px}
