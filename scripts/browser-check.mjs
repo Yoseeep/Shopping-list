@@ -48,6 +48,10 @@ try {
   await a.$eval('.cell [id^=s-less]', x => x.click()); await wait(500); await a.click('#back'); await wait(500); log('vuelta:', await a.$$eval('.aisle', x => x.length), 'secciones'); await tap(a, 'Listo')
   await wait(8000); await shot(n, '10-dark'); await tap(n, 'Por súper'); await tap(n, 'Mercadona', '.chips button'); await shot(n, '11-dark-store')
   log('ancho extra:', await a.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'img inyectada:', await a.$$eval('img[src="x"]', x => x.length))
+  await a.click('#group'); await wait(400); await tap(a, 'Muy grande', '.size button'); await a.$eval('.size', x => x.scrollIntoView({ block: 'center' })); await wait(200); await shot(a, '13-size'); await a.$eval('#sheet .round', x => x.click()); await wait(300); await shot(a, '14-xl')
+  await a.click('#edit'); await wait(200); await shot(a, '15-xl-edit'); await a.click('#edit'); await tap(a, 'Añadir algo'); await wait(900); await shot(a, '16-xl-add'); await a.type('#add input', 'yogur'); await wait(900); await shot(a, '17-xl-search'); await tap(a, 'Listo')
+  await tap(a, 'Por súper'); await wait(300); await shot(a, '18-xl-store'); await a.setViewport({ width: 320, height: 640, deviceScaleFactor: 2 }); await wait(300); await shot(a, '19-xl-320')
+  log('letra grande, ancho extra:', await a.evaluate(() => document.documentElement.scrollWidth - innerWidth)); await a.reload(); await wait(900); log('se recuerda:', await a.evaluate(() => document.documentElement.dataset.text))
   const w = await open(); await w.setViewport({ width: 390, height: 844 }); await w.goto(U + '/privacidad'); await shot(w, '12-privacy')
 } catch (e) { log('FALLO', e.message); for (const [i, p] of (await b.pages()).entries()) await shot(p, 'fail' + i) } finally {
   log('errores:', problems); await b.close(); process.kill(-srv.pid)

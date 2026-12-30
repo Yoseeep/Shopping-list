@@ -26,6 +26,11 @@ const euro = c => (c / 100).toLocaleString('es-ES', { style: 'currency', currenc
 const day = t => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })
 const memo = { get: k => { try { return localStorage.getItem(k) } catch { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } } }
 
+// Text size, kept on this device only: each person chooses it on their own phone.
+let textSize = memo.get('text') ?? ''
+const setText = v => { textSize = v; memo.set('text', v); document.documentElement.dataset.text = v }
+setText(textSize)
+
 let user = null, families = [], fam = null, S = null, view = 'person', store = memo.get('store') ?? 'Mercadona'
 let catalog = { at: 0, rows: [], byId: new Map(), sections: [] }, polling = null, toastTimer = 0
 
@@ -414,7 +419,15 @@ function showFirst() {
 }
 async function leave(path, body = {}, method = 'POST') {
   await api(method, path, method === 'POST' ? body : undefined)
+  setText(textSize) // signing out clears what the browser kept
   stop(); user = null; S = null; fam = null; globalThis.google?.accounts.id.disableAutoSelect(); await showLogin()
+}
+const sizePicker = () => {
+  const box = h('div', { class: 'size', role: 'group', 'aria-label': 'Tamaño de la letra' })
+  const draw = () => box.replaceChildren(...[['', 'Normal'], ['l', 'Grande'], ['xl', 'Muy grande']].map(([v, label]) =>
+    h('button', { 'aria-pressed': String(textSize === v), onclick: () => { setText(v); draw(); box.querySelector('[aria-pressed=true]').focus() } }, label)))
+  draw()
+  return [h('h3', {}, 'Tamaño de la letra'), box]
 }
 async function openGroup() {
   const admin = fam.role === 'admin', links = h('div', { class: 'rows links' })
@@ -440,6 +453,7 @@ async function openGroup() {
     h('h3', {}, 'Tus grupos'),
     h('div', { class: 'rows' }, families.map(f => h('div', { class: 'row' }, h('span', {}, f.name), f.id === fam.id ? h('span', { class: 'muted' }, 'Abierto') : h('button', { class: 'link', onclick: act(async () => { await openFamily(f.id); $('sheet').close() }) }, 'Abrir'))),
       h('div', { class: 'row' }, h('button', { class: 'link', onclick: newGroup }, 'Crear otro grupo'))),
+    sizePicker(),
     h('div', { class: 'menu' },
       admin ? h('button', { class: 'link', onclick: () => askText('Nombre del grupo', fam.name, 40, 'Guardar', async name => { await api('PATCH', `f/${fam.id}`, { name }); $('sheet').close(); await refresh() }) }, 'Cambiar el nombre del grupo') : '',
       h('button', { class: 'link', onclick: act(() => leave('auth/logout')) }, 'Salir de la cuenta'),
