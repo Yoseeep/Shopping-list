@@ -46,6 +46,17 @@ img,svg{display:block}
 #group .who+.who{margin-left:-11px}
 #sheet h3{margin-inline:2px}
 .who{background:light-dark(#e2dcfa,#3d3468)}
+.install{display:flex;align-items:center;gap:11px;background:var(--card);border-radius:16px;padding:9px 2px 9px 11px;margin-top:14px}
+.install img{border-radius:11px;flex:none}
+.install p{flex:1;line-height:1.2}.install b{font-weight:600;display:block}.install span{color:var(--soft);font-size:calc(14px*var(--t))}
+.install .go{background:var(--act);color:var(--actink);font-weight:600;border-radius:12px;padding-inline:14px;flex:none}
+.install .x{width:44px;display:grid;place-items:center;color:var(--soft);flex:none}
+[data-text]:not([data-text=""]) .install>img,[data-text]:not([data-text=""]) .install p span{display:none}
+.steps{list-style:none;counter-reset:n;margin:16px 0 12px;padding:0 14px;background:var(--card);border-radius:16px}
+.steps li{counter-increment:n;display:flex;gap:12px;align-items:center;min-height:60px;padding-block:10px}
+.steps li+li{border-top:1px solid var(--line)}
+.steps li::before{content:counter(n);width:30px;height:30px;border-radius:50%;background:var(--tint);color:var(--accent);font-weight:700;display:grid;place-items:center;flex:none}
+.steps .ico{display:inline-block;vertical-align:-4px;color:var(--accent)}
 .stick{position:sticky;top:0;z-index:2;background:var(--bg);padding-block:12px 6px}
 .tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--seg);border-radius:13px;padding:3px}
 .tabs button{border-radius:10px;font-weight:600;font-size:calc(15px*var(--t));color:var(--soft)}
