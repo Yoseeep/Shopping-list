@@ -1,0 +1,28 @@
+name: Renovar precios
+# Every Monday: reads Aldi, El Jamón and Lidl again. Saving the result publishes the app by itself.
+on:
+  schedule: [{ cron: '17 3 * * 1' }]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: precios
+jobs:
+  precios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: npm }
+      - run: |
+          python3 scripts/shops/read.py aldi /tmp/shops & a=$!
+          python3 scripts/shops/read.py lidl /tmp/shops & l=$!
+          python3 scripts/shops/read.py jamon /tmp/shops & j=$!
+          wait $a && wait $l && wait $j
+      - run: python3 scripts/shops/build.py /tmp/shops data prices
+      - run: npm ci && npm test
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data
+          git diff --cached --quiet || git commit -m 'Renovar precios de Aldi, El Jamón y Lidl'
+          git pull --rebase && git push

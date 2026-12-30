@@ -7,3 +7,5 @@ Lista compartida por grupos, con historial para no volver a escribir lo mismo, f
 - Se publica solo al importar el repositorio en Cloudflare con el nombre `shopping-list`. Las tablas y el catálogo se crean al abrir la app por primera vez.
 
 Los productos de Mercadona vienen de [datania/mercadona-catalog](https://github.com/datania/mercadona-catalog) (MIT). Las fotos y las marcas son de sus dueños. Proyecto sin relación con ningún supermercado.
+
+Los demás súpers están en `data/` (`a` Aldi, `j` El Jamón, `l` Lidl, `c` Carrefour, `m` MAS). `scripts/shops/read.py` lee las webs de Aldi, Lidl y El Jamón, que lo permiten en su robots.txt, y `build.py` escribe los archivos. GitHub los renueva cada lunes (`.github/workflows/precios.yml`). El código postal de los precios de El Jamón se cambia en `POSTCODE`, en `read.py`. Carrefour, MAS y parte de Lidl salen de [Open Food Facts](https://es.openfoodfacts.org) (licencia [ODbL](https://opendatacommons.org/licenses/odbl/1-0/)), sin precio. No se copian fotos: los dibujos los hace `public/draw.js` a partir del nombre.

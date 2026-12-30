@@ -10,7 +10,7 @@ const jwk = { ...(await crypto.subtle.exportKey('jwk', good.publicKey)), kid: 'k
 export const upstream = {}
 
 export async function start({ authLimit = 100000 } = {}) {
-  const out = await build({ entryPoints: ['test/entry.ts'], bundle: true, external: ['cloudflare:workers'], loader: { '.sql': 'text' }, format: 'esm', write: false })
+  const out = await build({ entryPoints: ['test/entry.ts'], bundle: true, external: ['cloudflare:workers'], loader: { '.sql': 'text', '.txt': 'text' }, format: 'esm', write: false })
   const mf = new Miniflare({
     modules: true, script: out.outputFiles[0].text, compatibilityDate: '2026-07-01',
     durableObjects: { STORE: { className: 'Store', useSQLite: true } }, bindings: { GOOGLE_CLIENT_ID: CLIENT, AUTH_PER_MINUTE: String(authLimit) },

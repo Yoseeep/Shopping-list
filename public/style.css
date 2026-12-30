@@ -180,3 +180,4 @@ label>input,label>textarea{margin-top:5px;color:var(--ink);font-size:calc(16px*v
 @keyframes pop{from{transform:scale(.95);opacity:0}}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.pic svg{width:86%;height:86%;display:block}

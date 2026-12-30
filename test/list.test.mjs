@@ -93,3 +93,19 @@ test('catalogue refresh: index, one file per run, broken file keeps the old data
   assert.equal((await get()).length, 1)
   const e = (await a.call('GET', 'catalog')).headers.get('etag'); assert.equal((await a.call('GET', 'catalog', undefined, { 'if-none-match': e })).status, 304)
 })
+test('other shops: every file is well formed, and a product keeps the shop it came from', async () => {
+  for (const [letter, store] of [['a', 'Aldi'], ['j', 'El Jamón'], ['l', 'Lidl'], ['c', 'Carrefour'], ['m', 'MAS']]) {
+    const { status, data, headers } = await a.call('GET', 'catalog?shop=' + letter)
+    assert.equal(status, 200); assert.equal(data.shop, store)
+    assert.equal(data.rows.length, data.counts.reduce((n, c) => n + c[1], 0))
+    assert.deepEqual(data.tree.flatMap(s => s[1].map(c => c[0])).sort(), data.counts.map(c => c[0]).sort())
+    assert.equal(new Set(data.rows.map(r => r[0])).size, data.rows.length)
+    for (const [id, name, cents, format] of data.rows) assert.ok(new RegExp(`^${letter}:\\d{1,14}$`).test(id) && name.length > 0 && name.length <= 80 && format.length <= 60 && (cents === null || (Number.isInteger(cents) && cents > 0)), id)
+    assert.equal((await a.call('GET', 'catalog?shop=' + letter, undefined, { 'if-none-match': headers.get('etag') })).status, 304)
+    const [id, name, , detail] = data.rows[0], added = await add({ name, detail, catalogId: id })
+    assert.equal(added.status, 201)
+    assert.equal((await db.prepare('SELECT store FROM prices WHERE product_id = ?').bind(added.data.productId).first()).store, store)
+  }
+  for (const bad of ['x', '', 'constructor']) assert.equal((await a.call('GET', 'catalog?shop=' + bad)).status, 404)
+  assert.equal((await add({ name: 'x', catalogId: 'z:1' })).status, 400)
+})

@@ -1,3 +1,4 @@
+import { draw, known as drawable } from './draw.js'
 // Every piece of user text reaches the page through h(), which only ever creates text nodes.
 const $ = id => document.getElementById(id)
 function h(tag, props, ...kids) {
@@ -32,7 +33,9 @@ const setText = v => { textSize = v; memo.set('text', v); document.documentEleme
 setText(textSize)
 
 let user = null, families = [], fam = null, S = null, view = 'person', store = memo.get('store') ?? 'Mercadona'
-let catalog = { at: 0, rows: [], byId: new Map(), sections: [] }, polling = null, toastTimer = 0
+const SHOPS = [['', 'Mercadona'], ['a', 'Aldi'], ['j', 'El Jamón'], ['l', 'Lidl'], ['c', 'Carrefour'], ['m', 'MAS']] // the letter starts the ids of its products
+const shopOf = id => (SHOPS.find(s => s[0] && id.startsWith(s[0] + ':')) ?? SHOPS[0])[1]
+let catalogs = new Map(), byId = new Map(), sectionOf = new Map(), shop = memo.get('shop') ?? 'Mercadona', polling = null, toastTimer = 0
 
 async function api(method, path, body) {
   const raw = body instanceof Blob
@@ -157,29 +160,34 @@ async function poll() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && user && fam) poll() })
 async function loadCatalog() {
-  try {
-    const c = await api('GET', 'catalog?v=2'), byId = new Map(), files = new Map()
-    for (const r of c.rows) byId.set(r[0], r)
-    let at = 0
-    for (const [id, n] of c.counts) files.set(id, c.rows.slice(at, at += n))
-    const sections = c.tree.map(([name, parts]) => ({ name, parts: parts.filter(([id]) => files.has(id)).map(([id, label]) => ({ name: label, rows: files.get(id) })) })).filter(s => s.parts.length)
-    catalog = { at: c.at, byId, sections, rows: [...byId.values()].map(r => ({ r, key: norm(r[1] + ' ' + r[3]) })) }
-    if (S) render(); if ($('add').open) drawResults()
-  } catch { /* the list works without the catalogue */ }
+  await Promise.all(SHOPS.map(async ([letter, name]) => {
+    try {
+      const c = await api('GET', letter ? `catalog?shop=${letter}` : 'catalog?v=2'), files = new Map()
+      let at = 0
+      for (const [id, n] of c.counts) files.set(id, c.rows.slice(at, at += n))
+      const sections = c.tree.map(([name, parts]) => ({ name, parts: parts.filter(([id]) => files.has(id)).map(([id, label]) => ({ name: label, rows: files.get(id) })) })).filter(s => s.parts.length)
+      for (const s of sections) for (const p of s.parts) for (const r of p.rows) sectionOf.set(r[0], `${p.name} ${s.name}`)
+      const rows = new Map(c.rows.map(r => [r[0], r]))
+      for (const [id, r] of rows) byId.set(id, r)
+      catalogs.set(name, { at: c.at, sections, rows: [...rows.values()].map(r => ({ r, key: norm(r[1] + ' ' + r[3]) })) })
+      if (S) render(); if ($('add').open && (query || name === shop)) drawResults()
+    } catch { /* the list works without the catalogue */ }
+  }))
 }
 const url = p => `f/${fam.id}/${p}`
 async function change(method, path, body) { const r = await api(method, url(path), body); await refresh(); return r }
 
-/** Prices of a product; Mercadona's comes from the live catalogue when the product is linked to it. */
+/** Prices of a product. When it comes from a shop's catalogue and that shop publishes a price, that one counts. */
 function pricesOf(p) {
-  const live = p.catalogId && catalog.byId.get(p.catalogId)
-  return (S.prices.get(p.id) ?? []).map(x => live && x.store === 'Mercadona' ? { ...x, cents: live[2], at: catalog.at, live: true } : x)
+  const row = p.catalogId && byId.get(p.catalogId), from = row && shopOf(p.catalogId)
+  return (S.prices.get(p.id) ?? []).map(x => row && row[2] !== null && x.store === from ? { ...x, cents: row[2], at: catalogs.get(from).at, live: true } : x)
 }
 const mine = productId => S.items.find(i => i.productId === productId && i.userId === user.id && !i.doneAt)
 
 /* ---------- Pieces ---------- */
 function picture(p) {
-  const letter = () => h('span', { class: 'pic', 'aria-hidden': 'true' }, [...p.name][0].toUpperCase())
+  const section = p.catalogId ? sectionOf.get(p.catalogId) : p.section
+  const letter = () => h('span', { class: 'pic', 'aria-hidden': 'true' }, p.catalogId || p.section || drawable(p.name) ? draw(p.name, p.detail, section) : [...p.name][0].toUpperCase())
   const src = p.photoId ? `/api/${url('photos/' + p.photoId)}` : p.catalogPhoto ? `${PHOTO_HOST}${p.catalogPhoto}?fit=crop&h=300&w=300` : ''
   if (!src) return letter()
   const img = h('img', { class: 'pic', alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', src })
@@ -268,6 +276,11 @@ function storeView(open) {
 
 /* ---------- Add ---------- */
 let query = '', shown = new Set() // products already in the history when these results were drawn, so that cards stay in place
+const NOTES = {
+  'El Jamón': 'Precios de su web para Sevilla.', Aldi: 'Precios de su web para la península.', Lidl: 'Lidl solo publica el precio de algunos productos.',
+  Carrefour: 'Sin precio: Carrefour no deja consultarlo. Productos de Open Food Facts, una base abierta que rellenan sus usuarios.',
+  MAS: 'Sin precio: MAS no deja consultarlo. Son sobre todo productos de la marca Eliges, y puede que alguno no esté en tu tienda.',
+}
 const PEEK = 5 // how much of the history shows before the catalogue
 let aisle = null, part = 0, whole = false // which section of the shop is open, which category in it, and whether the whole history shows
 const go = (section, category = 0) => { aisle = section; part = category; shown = new Set(S.products.map(p => p.id)); drawResults(); $('add').scrollTop = 0 }
@@ -283,12 +296,17 @@ function card(p, body, cents) {
   return h('div', { class: 'cell' }, h('button', { class: 'card', 'aria-label': `Añadir ${p.name}`, onclick: act(() => add(body, p.name)) }, picture(p), h('span', {}, p.name, sub && h('small', {}, sub))), stepper(p, 's', body))
 }
 const pricesIn = p => p.id ? pricesOf(p).filter(x => x.cents !== null).sort((a, b) => a.cents - b.cents)[0] : undefined
+/** What stands for a section: a photo of its first product, or a drawing of the first one that has a clear one. */
+function sample(s) {
+  const all = s.parts.flatMap(p => p.rows), r = all[0][4] ? all[0] : all.find(r => drawable(r[1])) ?? all[0]
+  return { name: r[1], catalogId: r[0], catalogPhoto: r[4] }
+}
 function drawResults() {
   const focus = document.activeElement?.id
   const words = norm(query).split(/\s+/).filter(Boolean), out = []
   const known = S.products.filter(p => (shown.has(p.id) || !p.catalogId) && matches(norm(p.name + ' ' + p.detail), words)).slice(0, 60)
   const linked = new Map(S.products.filter(p => p.catalogId).map(p => [p.catalogId, p]))
-  const cardOf = r => card(linked.get(r[0]) ?? { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, r[2])
+  const cardOf = r => card(linked.get(r[0]) ?? { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, r[2] ?? undefined)
   if (aisle) return drawAisle(cardOf, focus)
   const name = query.trim().replace(/\s+/g, ' ')
   if (words.length && !S.products.some(p => norm(p.name) === norm(name)))
@@ -296,12 +314,17 @@ function drawResults() {
   const peek = words.length || whole || known.length <= PEEK + 1 ? known : known.slice(0, PEEK)
   if (known.length) out.push(h('h3', {}, words.length ? 'De vuestro historial' : 'Lo que más compráis'), h('div', { class: 'rows' }, peek.map(p => card(p, { productId: p.id })),
     peek.length < known.length && h('button', { class: 'more', onclick: () => { whole = true; drawResults() } }, 'Ver todo vuestro historial')))
-  if (!words.length && catalog.sections.length) out.push(h('h3', {}, 'Todos los productos de Mercadona'), h('div', { class: 'rows' }, catalog.sections.map((s, k) =>
-    h('button', { class: 'aisle', id: 'aisle' + k, onclick: () => go(s) }, picture({ name: s.name, catalogPhoto: s.parts[0].rows[0][4] }), h('span', {}, s.name), icon('next')))))
-  if (words.length && query.trim().length > 1) {
-    const found = catalog.rows.filter(c => !shown.has(linked.get(c.r[0])?.id) && matches(c.key, words))
-      .sort((a, b) => b.key.startsWith(words[0]) - a.key.startsWith(words[0]) || a.key.length - b.key.length).slice(0, 30)
-    if (found.length) out.push(h('h3', {}, 'En Mercadona'), h('div', { class: 'rows' }, found.map(c => cardOf(c.r))))
+  out.push(h('div', { class: 'chips', role: 'group', 'aria-label': 'Súper' }, SHOPS.map(([, n], k) => h('button', { id: 'shop' + k, 'aria-pressed': String(n === shop), onclick: () => { shop = n; memo.set('shop', n); drawResults() } }, n))))
+  const here = catalogs.get(shop)
+  if (!words.length) out.push(here ? h('div', { class: 'rows' }, here.sections.map((s, k) =>
+    h('button', { class: 'aisle', id: 'aisle' + k, onclick: () => go(s) }, picture(sample(s)), h('span', {}, s.name), icon('next')))) : h('p', { class: 'muted' }, 'Cargando productos…'),
+    NOTES[shop] ? h('p', { class: 'muted' }, NOTES[shop]) : '')
+  else if (query.trim().length > 1) for (const n of [shop, ...SHOPS.map(s => s[1]).filter(n => n !== shop)]) {
+    const found = (catalogs.get(n)?.rows ?? []).filter(c => !shown.has(linked.get(c.r[0])?.id) && matches(c.key, words))
+      .sort((a, b) => b.key.startsWith(words[0]) - a.key.startsWith(words[0]) || a.key.length - b.key.length)
+    if (found.length) out.push(h('h3', {}, 'En ' + n), h('div', { class: 'rows' }, found.slice(0, n === shop ? 30 : 5).map(c => cardOf(c.r)),
+      n !== shop && found.length > 5 && h('button', { class: 'more', onclick: () => { shop = n; memo.set('shop', n); drawResults(); $('add').scrollTop = 0 } }, `Ver más en ${n}`)))
+    else if (n === shop && catalogs.has(n)) out.push(h('p', { class: 'muted' }, `Nada parecido en ${n}.`))
   }
   if (!out.length) out.push(h('p', { class: 'muted' }, 'Escribe lo que falta.'))
   $('results').replaceChildren(...out)
@@ -311,8 +334,8 @@ function drawResults() {
 function drawAisle(cardOf, focus) {
   const left = $('results').querySelector('.chips')?.scrollLeft ?? 0, now = aisle.parts[part]
   $('results').replaceChildren(
-    h('button', { class: 'back link', id: 'back', onclick: () => { const k = catalog.sections.indexOf(aisle); go(null); $('aisle' + k)?.scrollIntoView({ block: 'center' }) } }, icon('prev'), 'Todos los productos'),
-    h('h2', { class: 'where' }, aisle.name),
+    h('button', { class: 'back link', id: 'back', onclick: () => { const k = catalogs.get(shop).sections.indexOf(aisle); go(null); $('aisle' + k)?.scrollIntoView({ block: 'center' }) } }, icon('prev'), 'Todos los productos'),
+    h('h2', { class: 'where' }, `${aisle.name}, ${shop}`),
     aisle.parts.length > 1 ? h('div', { class: 'chips', role: 'group', 'aria-label': 'Categorías' }, aisle.parts.map((x, k) => h('button', { id: 'part' + k, 'aria-pressed': String(k === part), onclick: () => go(aisle, k) }, x.name))) : '',
     h('div', { class: 'rows' }, now.rows.map(cardOf)))
   const chips = $('results').querySelector('.chips'); if (chips) { chips.scrollLeft = left; $('part' + part).scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
