@@ -12,7 +12,7 @@ function h(tag, props, ...kids) {
   e.append(...kids.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false))
   return e
 }
-const ICONS = { plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6 6 18', check: 'm5 12.5 4.5 4.5L19 7.5', find: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16.5 16.5 21 21', bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', next: 'm9 6 6 6-6 6', prev: 'm15 6-6 6 6 6', more: 'm7 10 5 5 5-5' }
+const ICONS = { plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6 6 18', check: 'm5 12.5 4.5 4.5L19 7.5', find: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16.5 16.5 21 21', bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', next: 'm9 6 6 6-6 6', prev: 'm15 6-6 6 6 6', more: 'm7 10 5 5 5-5', share: 'M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2', dots: 'M5 12h.01M12 12h.01M19 12h.01', menu: 'M12 5h.01M12 12h.01M12 19h.01' }
 function icon(name) {
   const make = (tag, props) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) e.setAttribute(k, v); return e }
   const svg = make('svg', { class: 'ico', viewBox: '0 0 24 24', 'aria-hidden': 'true' })
@@ -116,6 +116,42 @@ async function showLogin(message) {
     google.accounts.id.renderButton(box, { type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', locale: 'es' })
   } catch (e) { box.replaceChildren(h('span', {}, e.message + ' '), h('button', { class: 'link', onclick: () => showLogin() }, 'Reintentar')) }
 }
+
+/* ---------- Install on the phone ---------- */
+const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) // an iPad says it is a Mac
+const ANDROID = /Android/.test(navigator.userAgent)
+const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
+let installer = null // Android's own install window, when the browser offers it
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e })
+addEventListener('appinstalled', () => { hideInstall(); toast('Instalada. La tienes con tus otras apps.') })
+const hideInstall = () => { memo.set('install', 'no'); if (S) render() }
+async function install() {
+  if (!installer) return showInstall()
+  const e = installer
+  installer = null // it only works once; after that, the steps
+  await e.prompt()
+}
+function showInstall() {
+  const iphone = ['En un iPhone', [
+    ['Toca ', h('b', {}, 'Compartir'), ' ', icon('share'), '. Si no lo ves, está dentro de los tres puntos ', icon('dots'), '.'],
+    ['Baja y elige ', h('b', {}, 'Añadir a pantalla de inicio'), '.'],
+    ['Si aparece ', h('b', {}, 'Abrir como app web'), ', déjalo activado. Toca ', h('b', {}, 'Añadir'), '.'],
+  ], 'Si no te sale la opción, abre esta página en Safari. La primera vez puede que tengas que volver a entrar con Google.']
+  const android = ['En un Android', [
+    ['Toca el menú del navegador ', icon('menu'), '. En Chrome está arriba a la derecha.'],
+    ['Elige ', h('b', {}, 'Añadir a pantalla de inicio'), ' o ', h('b', {}, 'Instalar aplicación'), '.'],
+    ['Confirma con ', h('b', {}, 'Instalar'), '.'],
+  ], 'Si no te sale la opción, abre esta página en Chrome.']
+  const one = IPHONE ? iphone : ANDROID ? android : null
+  openDialog('sheet', h('div', { class: 'pad' },
+    h('div', { class: 'head' }, h('h2', {}, 'Instalar la app'), closeButton('sheet')),
+    h('p', {}, one ? 'Se abrirá a pantalla completa, con su propio icono. No hace falta ninguna tienda.' : `Abre ${location.host} en el móvil y sigue estos pasos.`),
+    (one ? [one] : [iphone, android]).map(([title, steps, help]) => [one ? '' : h('h3', {}, title), h('ol', { class: 'steps' }, steps.map(s => h('li', {}, h('span', {}, s)))), h('p', { class: 'muted' }, help)])))
+}
+/** Only shown inside, once signed in: an iPhone hands the session over to the app when it is installed. */
+const installNotice = () => (IPHONE || ANDROID) && !installed() && memo.get('install') !== 'no' ? h('div', { class: 'col' }, h('aside', { class: 'install', 'aria-label': 'Instalar la app' },
+  h('img', { src: '/icon-192.png', alt: '', width: 44, height: 44 }), h('p', {}, h('b', {}, 'Ponla en tu móvil'), h('span', {}, 'Como una app más')),
+  h('button', { class: 'go', id: 'install', onclick: act(install) }, 'Instalar'), h('button', { class: 'x', id: 'no-install', 'aria-label': 'No mostrar más este aviso', onclick: hideInstall }, icon('x')))) : ''
 
 /* ---------- Invitations ---------- */
 const invite = () => { try { return sessionStorage.getItem('invite') } catch { return null } }
@@ -263,6 +299,7 @@ function render() {
   $('app').replaceChildren(
     h('header', { class: 'top col' }, h('div', { class: 'bar' }, h('h1', {}, fam.name),
       h('button', { id: 'group', onclick: openGroup, 'aria-label': `Grupo ${fam.name}: personas y ajustes` }, people().slice(0, 4).map(face), S.members.length > 1 ? '' : h('span', { class: 'link' }, 'Invitar'), icon('more')))),
+    installNotice(),
     h('div', { class: 'stick col' }, h('nav', { class: 'tabs', 'aria-label': 'Ver la lista' }, tab('person', 'Por persona'), tab('store', 'Por súper'))),
     h('main', { class: 'list col' }, body, block('Comprado hace poco', done)),
     h('div', { class: 'dock' }, h('div', { class: 'col' }, h('button', { id: 'plus', onclick: openAdd }, h('span', {}, 'Añadir algo…'), h('i', {}, icon('plus'))))))
@@ -485,6 +522,7 @@ async function openGroup() {
       h('div', { class: 'row' }, h('button', { class: 'link', onclick: newGroup }, 'Crear otro grupo'))),
     sizePicker(),
     h('div', { class: 'menu' },
+      installed() ? '' : h('button', { class: 'link', onclick: act(install) }, 'Instalar la app en el móvil'),
       admin ? h('button', { class: 'link', onclick: () => askText('Nombre del grupo', fam.name, 40, 'Guardar', async name => { await api('PATCH', `f/${fam.id}`, { name }); $('sheet').close(); await refresh() }) }, 'Cambiar el nombre del grupo') : '',
       h('button', { class: 'link', onclick: act(() => leave('auth/logout')) }, 'Salir de la cuenta'),
       h('button', { class: 'link', onclick: () => confirmDo('Se cerrará tu sesión en todos los móviles y ordenadores.', 'Cerrar todas', () => leave('auth/logout', { all: true })) }, 'Cerrar sesión en todos los dispositivos'),
