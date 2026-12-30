@@ -72,7 +72,8 @@ function confirmDo(message, label, fn) {
     h('button', { class: 'btn', onclick: act(async () => { await fn(); $('ask').close() }) }, label)))
 }
 
-const demo = rows => h('div', { class: 'demo', 'aria-hidden': 'true' }, rows.map(([tone, name, ...things]) => h('div', { class: tone }, name && h('b', {}, name), things.map(t => h('span', {}, t)))))
+const demo = () => h('div', { class: 'rows demo', 'aria-hidden': 'true' }, [['🥛', 'Leche', '0,96 €', true], ['🍌', 'Plátanos', '2,52 €'], ['☕', 'Café', '3,50 €']].map(([pic, name, price, on]) =>
+  h('div', { class: on ? 'on' : '' }, h('i', {}, icon('check')), h('span', {}, pic), h('b', {}, name), h('small', {}, price))))
 const closeButton = id => h('button', { class: 'round', 'aria-label': 'Cerrar', onclick: () => $(id).close() }, icon('x'))
 
 /* ---------- Sign-in ---------- */
@@ -85,7 +86,7 @@ async function showLogin(message) {
   document.querySelectorAll('dialog[open]').forEach(d => d.close())
   const box = h('div', { id: 'google' })
   $('app').replaceChildren(h('main', { class: 'login' }, h('div', {},
-    demo([['c0', 'Ana', '🥛', '🍌', '🍞'], ['c1', 'Luis', '☕', '🧀'], ['c2', 'Eva', '🍓', '🥚', '🧴']]),
+    demo(),
     h('h1', {}, 'La compra de casa, sin reescribirla'),
     h('p', {}, message ?? (invite() ? 'Te han invitado a una lista. Entra con Google para verla.' : 'Apunta una vez y vuelve a añadirlo con un toque. Con foto, precio y el súper donde está.')),
     box, h('p', { class: 'muted' }, 'Solo guardamos tu nombre y lo que apuntas. ', h('a', { href: '/privacidad' }, 'Privacidad')))))
@@ -177,21 +178,24 @@ function picture(p) {
   img.addEventListener('error', () => img.replaceWith(letter()))
   return img
 }
-function tag(x) {
-  const old = x.cents !== null && Date.now() - x.at > OLD
-  return h('span', { class: 'tag' + (x.cents === null ? ' none' : old ? ' old' : ''), title: x.cents === null ? '' : `Precio del ${day(x.at)}` }, x.store, x.cents === null ? '' : ' ', x.cents === null ? '' : h('b', {}, euro(x.cents)))
+/** What to pay for `qty`, as the right-hand column of a row. With several shops it shows the cheapest. */
+function priceOf(prices, qty) {
+  const known = prices.filter(x => x.cents !== null).sort((a, b) => a.cents - b.cents), x = known[0], units = qty > 1 ? h('small', {}, `${qty} uds.`) : ''
+  if (!x) return h('div', { class: 'price' }, units)
+  return h('div', { class: 'price' + (Date.now() - x.at > OLD ? ' old' : ''), title: `Precio del ${day(x.at)}` }, euro(x.cents * qty), units)
 }
+let editing = false // your own rows show − and + instead of the price
 function line(i, only) {
   const p = S.product.get(i.productId), all = pricesOf(p), prices = only ? all.filter(x => x.store === only) : all
-  const place = only && prices[0]?.place
+  const place = only && prices[0]?.place, edit = editing && view === 'person' && i.userId === user.id && !i.doneAt
+  const shops = only ? '' : all.length > 1 ? all.map(x => x.cents === null ? x.store : `${x.store} ${euro(x.cents)}`).join(', ') : all[0]?.store
+  const under = all.length > 1 && !only ? [p.detail, shops] : [[shops, p.detail].filter(Boolean).join(', ')]
   return h('div', { class: 'item' + (i.doneAt ? ' done' : '') },
+    h('button', { class: 'tick', id: 't' + i.id, 'aria-label': (i.doneAt ? 'Volver a poner ' : 'Comprado: ') + p.name, onclick: act(() => i.doneAt ? change('PATCH', `items/${i.id}`, { done: false }) : bought(i, p)) }, icon('check')),
     picture(p),
     h('button', { class: 'body', id: 'b' + i.id, onclick: () => openProduct(p.id, i.id) },
-      h('b', {}, p.name, i.qty > 1 && !(view === 'person' && i.userId === user.id && !i.doneAt) ? h('span', { class: 'qty' }, `× ${i.qty}`) : ''), p.detail && h('span', { class: 'muted' }, p.detail),
-      place && h('span', { class: 'muted' }, 'Está en: ' + place), p.note && h('span', { class: 'muted' }, p.note),
-      prices.length ? h('span', { class: 'tags' }, prices.map(tag)) : ''),
-    h('button', { class: 'tick', id: 't' + i.id, 'aria-label': (i.doneAt ? 'Volver a poner ' : 'Comprado: ') + p.name, onclick: act(() => i.doneAt ? change('PATCH', `items/${i.id}`, { done: false }) : bought(i, p)) }, icon('check')),
-    view === 'person' && i.userId === user.id && !i.doneAt && stepper(p, 'l', { productId: p.id }))
+      h('b', {}, p.name), [...under, place && 'Está en: ' + place, p.note].filter(Boolean).map(t => h('span', {}, t))),
+    edit ? stepper(p, 'l', { productId: p.id }) : priceOf(prices, i.qty))
 }
 async function bought(i, p) {
   const row = $('t' + i.id)?.closest('.item')
@@ -201,9 +205,8 @@ async function bought(i, p) {
 }
 const byName = (a, b) => S.product.get(a.productId).name.localeCompare(S.product.get(b.productId).name, 'es')
 const people = () => [...S.members].sort((a, b) => (b.id === user.id) - (a.id === user.id))
-const tone = m => 'c' + S.members.indexOf(m) % 6
-const face = m => h('span', { class: 'who ' + tone(m), 'aria-hidden': 'true' }, [...m.name][0].toUpperCase())
-const block = (title, items, only, look = '') => items.length ? h('section', { class: 'panel ' + look }, h('h2', {}, title, h('span', {}, String(items.length))), items.sort(byName).map(i => line(i, only))) : ''
+const face = m => h('span', { class: 'who', 'aria-hidden': 'true' }, [...m.name][0].toUpperCase())
+const block = (title, items, only, extra) => items.length ? h('section', {}, h('div', { class: 'head2' }, h('h2', {}, title), extra ?? ''), h('div', { class: 'rows' }, items.sort(byName).map(i => line(i, only)))) : ''
 
 /** Puts one more or one less of a product in your own list. At one, "less" takes it off the list. */
 function stepper(p, where, body) {
@@ -230,16 +233,16 @@ function render() {
   const open = S.items.filter(i => !i.doneAt), done = S.items.filter(i => i.doneAt)
   const tab = (id, label) => h('button', { id: 'tab-' + id, 'aria-pressed': String(view === id), onclick: () => { view = id; render(); scrollTo(0, 0) } }, label)
   let body
-  if (!open.length) body = h('div', { class: 'empty' }, demo([['c1', '', '🥛', '🍞', '🍓']]), h('h2', {}, 'No falta nada'), h('p', {}, S.products.length ? 'Toca «Añadir» y elige entre lo que ya habéis comprado otras veces.' : 'Añade lo primero. La próxima vez estará aquí para ponerlo con un toque.'))
-  else if (view === 'person') body = people().map(m => block(m.id === user.id ? `${m.name} (tú)` : m.name, open.filter(i => i.userId === m.id), undefined, tone(m)))
+  if (!open.length) body = h('div', { class: 'empty' }, h('div', { class: 'badge' }, icon('check')), h('h2', {}, 'No falta nada'), h('p', {}, S.products.length ? 'Toca «Añadir» y elige entre lo que ya habéis comprado otras veces.' : 'Añade lo primero. La próxima vez estará aquí para ponerlo con un toque.'))
+  else if (view === 'person') body = people().map(m => block(m.id === user.id ? `${m.name} (tú)` : m.name, open.filter(i => i.userId === m.id), undefined,
+    m.id === user.id && h('button', { class: 'link', id: 'edit', 'aria-pressed': String(editing), onclick: () => { editing = !editing; render() } }, editing ? 'Hecho' : 'Editar')))
   else body = storeView(open)
   $('app').replaceChildren(
-    h('header', { class: 'top col' }, h('div', { class: 'bar' },
-      h('div', {}, h('h1', {}, fam.name), open.length ? h('p', {}, open.length === 1 ? 'Falta 1 cosa' : `Faltan ${open.length} cosas`) : ''),
-      h('button', { id: 'group', onclick: openGroup, 'aria-label': `Grupo ${fam.name}: personas y ajustes` }, people().slice(0, 4).map(face), icon('more')))),
-    h('main', { class: 'list col' }, body, block('Comprado hace poco', done, undefined, 'past')),
-    h('div', { class: 'dock' }, h('div', {}, h('nav', { class: 'tabs', 'aria-label': 'Ver la lista' }, tab('person', 'Por persona'), tab('store', 'Por súper')),
-      h('button', { class: 'btn', id: 'plus', 'aria-label': 'Añadir', onclick: openAdd }, icon('plus'), h('span', {}, 'Añadir')))))
+    h('header', { class: 'top col' }, h('div', { class: 'bar' }, h('h1', {}, fam.name),
+      h('button', { id: 'group', onclick: openGroup, 'aria-label': `Grupo ${fam.name}: personas y ajustes` }, people().slice(0, 4).map(face), S.members.length > 1 ? '' : h('span', { class: 'link' }, 'Invitar'), icon('more')))),
+    h('div', { class: 'stick col' }, h('nav', { class: 'tabs', 'aria-label': 'Ver la lista' }, tab('person', 'Por persona'), tab('store', 'Por súper'))),
+    h('main', { class: 'list col' }, body, block('Comprado hace poco', done)),
+    h('div', { class: 'dock' }, h('div', { class: 'col' }, h('button', { id: 'plus', onclick: openAdd }, h('span', {}, 'Añadir algo…'), h('i', {}, icon('plus'))))))
   if (focus && !document.querySelector('dialog[open]')) $(focus)?.focus({ preventScroll: true })
 }
 function storeView(open) {
@@ -250,7 +253,7 @@ function storeView(open) {
   const here = open.filter(i => at(i).includes(store))
   return [
     h('div', { class: 'chips', role: 'group', 'aria-label': '¿Dónde estás?' }, names.map((n, k) => h('button', { id: 'store' + k, 'aria-pressed': String(n === store), onclick: () => { store = n; memo.set('store', n); render() } }, n, count(n) ? h('span', {}, String(count(n))) : ''))),
-    here.length ? people().map(m => block(m.id === user.id ? 'Lo tuyo' : `De ${m.name}`, here.filter(i => i.userId === m.id), store, tone(m))) : h('p', { class: 'muted' }, `No hay nada apuntado para ${store}.`),
+    here.length ? people().map(m => block(m.id === user.id ? 'Lo tuyo' : `De ${m.name}`, here.filter(i => i.userId === m.id), store)) : h('p', { class: 'muted' }, `No hay nada apuntado para ${store}.`),
     block('Sin súper asignado', open.filter(i => !at(i).length)),
   ]
 }
@@ -266,10 +269,10 @@ function openAdd() {
 }
 const matches = (key, words) => words.every(w => key.includes(w))
 function card(p, body, cents) {
-  return h('div', { class: 'cell' + (p.id && mine(p.id) ? ' in' : '') },
-    h('button', { class: 'card', 'aria-label': `Añadir ${p.name}`, onclick: act(() => add(body, p.name)) }, picture(p), h('span', {}, p.name), p.detail && h('small', {}, p.detail), cents !== undefined && h('strong', {}, euro(cents))),
-    stepper(p, 's', body))
+  const x = pricesIn(p), sub = [p.detail, cents !== undefined ? euro(cents) : x && euro(x.cents)].filter(Boolean).join(', ')
+  return h('div', { class: 'cell' }, h('button', { class: 'card', 'aria-label': `Añadir ${p.name}`, onclick: act(() => add(body, p.name)) }, picture(p), h('span', {}, p.name, sub && h('small', {}, sub))), stepper(p, 's', body))
 }
+const pricesIn = p => p.id ? pricesOf(p).filter(x => x.cents !== null).sort((a, b) => a.cents - b.cents)[0] : undefined
 function drawResults() {
   const focus = document.activeElement?.id
   const words = norm(query).split(/\s+/).filter(Boolean), out = []
@@ -277,12 +280,12 @@ function drawResults() {
   const name = query.trim().replace(/\s+/g, ' ')
   if (words.length && !S.products.some(p => norm(p.name) === norm(name)))
     out.push(h('button', { class: 'btn wide', onclick: act(() => add({ name }, name, true)) }, `Añadir «${name}»`))
-  if (known.length) out.push(h('h3', {}, words.length ? 'De vuestro historial' : 'Lo que más compráis'), h('div', { class: 'grid' }, known.map(p => card(p, { productId: p.id }))))
+  if (known.length) out.push(h('h3', {}, words.length ? 'De vuestro historial' : 'Lo que más compráis'), h('div', { class: 'rows' }, known.map(p => card(p, { productId: p.id }))))
   if (words.length && query.trim().length > 1) {
     const linked = new Map(S.products.filter(p => p.catalogId).map(p => [p.catalogId, p]))
     const found = catalog.rows.filter(c => !shown.has(linked.get(c.r[0])?.id) && matches(c.key, words))
       .sort((a, b) => b.key.startsWith(words[0]) - a.key.startsWith(words[0]) || a.key.length - b.key.length).slice(0, 30)
-    if (found.length) out.push(h('h3', {}, 'En Mercadona'), h('div', { class: 'grid' }, found.map(({ r }) => card(linked.get(r[0]) ?? { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] },
+    if (found.length) out.push(h('h3', {}, 'En Mercadona'), h('div', { class: 'rows' }, found.map(({ r }) => card(linked.get(r[0]) ?? { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] },
       { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, r[2]))))
   }
   if (!out.length) out.push(h('p', { class: 'muted' }, 'Escribe lo que falta. Buscaremos en tu historial y en Mercadona.'))
@@ -383,7 +386,7 @@ function askText(label, value, max, button, fn) {
 /* ---------- Groups ---------- */
 const newGroup = () => askText('¿Cómo se llama el grupo?', '', 40, 'Crear', async name => { const { id } = await api('POST', 'families', { name }); $('sheet').close(); await boot(id) })
 function showFirst() {
-  $('app').replaceChildren(h('main', { class: 'login' }, h('div', {}, demo([['c0', user.name, '🏠']]), h('h1', {}, `Hola, ${user.name}`),
+  $('app').replaceChildren(h('main', { class: 'login' }, h('div', {}, demo(), h('h1', {}, `Hola, ${user.name}`),
     h('p', {}, 'Crea un grupo para tu casa e invita a los demás. Si ya te han invitado, abre el enlace que te mandaron.'),
     h('button', { class: 'btn wide', onclick: newGroup }, 'Crear mi grupo'),
     h('p', { class: 'muted' }, h('button', { class: 'link', onclick: act(() => leave('auth/logout')) }, 'Salir de la cuenta')))))
@@ -393,7 +396,7 @@ async function leave(path, body = {}, method = 'POST') {
   stop(); user = null; S = null; fam = null; globalThis.google?.accounts.id.disableAutoSelect(); await showLogin()
 }
 async function openGroup() {
-  const admin = fam.role === 'admin', links = h('div', {})
+  const admin = fam.role === 'admin', links = h('div', { class: 'rows links' })
   const drawLinks = async () => {
     const { invites } = await api('GET', url('invites'))
     links.replaceChildren(...invites.map(i => h('div', { class: 'row' }, h('span', { class: 'muted' }, `Enlace hasta el ${day(i.expiresAt)}, usado ${i.uses} ${i.uses === 1 ? 'vez' : 'veces'}`),
@@ -410,12 +413,12 @@ async function openGroup() {
     h('div', { class: 'head' }, h('h2', {}, fam.name), closeButton('sheet')),
     admin ? [h('button', { class: 'btn wide', onclick: act(share) }, 'Invitar a alguien'), h('p', { class: 'muted' }, 'Quien tenga el enlace podrá entrar durante 7 días.'), links] : h('p', { class: 'muted' }, 'Para invitar a más gente, pídeselo a quien administra el grupo.'),
     h('h3', {}, 'Personas'),
-    S.members.map(m => h('div', { class: 'row' }, face(m), h('span', {}, m.name, m.id === user.id ? ' (tú)' : '', m.role === 'admin' ? h('span', { class: 'muted' }, ' administra') : ''),
+    h('div', { class: 'rows' }, S.members.map(m => h('div', { class: 'row' }, face(m), h('span', {}, m.name, m.id === user.id ? ' (tú)' : '', m.role === 'admin' ? h('span', { class: 'muted' }, ' administra') : ''),
       m.id === user.id ? h('button', { class: 'link', onclick: () => askText('¿Cómo quieres que te vean?', me.name, 30, 'Guardar', async name => { await api('PATCH', 'me', { name }); user.name = name; $('sheet').close(); await refresh() }) }, 'Cambiar nombre')
-        : admin ? h('button', { class: 'link', onclick: () => confirmDo(`${m.name} dejará de ver la lista y se quitará lo que tenía apuntado.`, 'Quitar', async () => { await change('DELETE', `members/${m.id}`); $('sheet').close() }) }, 'Quitar') : '')),
+        : admin ? h('button', { class: 'link', onclick: () => confirmDo(`${m.name} dejará de ver la lista y se quitará lo que tenía apuntado.`, 'Quitar', async () => { await change('DELETE', `members/${m.id}`); $('sheet').close() }) }, 'Quitar') : ''))),
     h('h3', {}, 'Tus grupos'),
-    families.map(f => h('div', { class: 'row' }, h('span', {}, f.name), f.id === fam.id ? h('span', { class: 'muted' }, 'Abierto') : h('button', { class: 'link', onclick: act(async () => { await openFamily(f.id); $('sheet').close() }) }, 'Abrir'))),
-    h('button', { class: 'link', onclick: newGroup }, 'Crear otro grupo'),
+    h('div', { class: 'rows' }, families.map(f => h('div', { class: 'row' }, h('span', {}, f.name), f.id === fam.id ? h('span', { class: 'muted' }, 'Abierto') : h('button', { class: 'link', onclick: act(async () => { await openFamily(f.id); $('sheet').close() }) }, 'Abrir'))),
+      h('div', { class: 'row' }, h('button', { class: 'link', onclick: newGroup }, 'Crear otro grupo'))),
     h('div', { class: 'menu' },
       admin ? h('button', { class: 'link', onclick: () => askText('Nombre del grupo', fam.name, 40, 'Guardar', async name => { await api('PATCH', `f/${fam.id}`, { name }); $('sheet').close(); await refresh() }) }, 'Cambiar el nombre del grupo') : '',
       h('button', { class: 'link', onclick: act(() => leave('auth/logout')) }, 'Salir de la cuenta'),
