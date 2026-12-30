@@ -21,6 +21,11 @@ function icon(name) {
 }
 const STORES = ['Mercadona', 'Carrefour', 'Lidl', 'Aldi', 'El Jamón', 'MAS']
 const PHOTO_HOST = 'https://prod-mercadona.imgix.net/images/'
+/** Address of a photo of Open Food Facts, written in the catalogue as «front_es.9» or «front_es.9@barcode». */
+function openPhoto(id, photo) {
+  const [file, code = id.slice(2)] = photo.split('@')
+  return `https://images.openfoodfacts.org/images/products/${code.padStart(13, '0').replace(/^(...)(...)(...)/, '$1/$2/$3/')}/${file}.200.jpg`
+}
 const OLD = 60 * 86400000
 const norm = s => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
 const euro = c => (c / 100).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
@@ -187,8 +192,10 @@ const mine = productId => S.items.find(i => i.productId === productId && i.userI
 /* ---------- Pieces ---------- */
 function picture(p) {
   const section = p.catalogId ? sectionOf.get(p.catalogId) : p.section
-  const letter = () => h('span', { class: 'pic', 'aria-hidden': 'true' }, p.catalogId || p.section || drawable(p.name) ? draw(p.name, p.detail, section) : [...p.name][0].toUpperCase())
-  const src = p.photoId ? `/api/${url('photos/' + p.photoId)}` : p.catalogPhoto ? `${PHOTO_HOST}${p.catalogPhoto}?fit=crop&h=300&w=300` : ''
+  const letter = () => h('span', { class: 'pic', 'aria-hidden': 'true' }, p.catalogId || p.section || drawable(p.name) ? draw(p.name, p.detail, section, p.sample ? '' : byId.get(p.catalogId)?.[5]) : [...p.name][0].toUpperCase())
+  // Photos of the other shops are not kept in the list: taken out of data/, they disappear everywhere.
+  const other = p.catalogId?.[1] === ':' && byId.get(p.catalogId)?.[4]
+  const src = p.photoId ? `/api/${url('photos/' + p.photoId)}` : other ? openPhoto(p.catalogId, other) : p.catalogPhoto ? `${PHOTO_HOST}${p.catalogPhoto}?fit=crop&h=300&w=300` : ''
   if (!src) return letter()
   const img = h('img', { class: 'pic', alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', src })
   img.addEventListener('error', () => img.replaceWith(letter()))
@@ -299,14 +306,14 @@ const pricesIn = p => p.id ? pricesOf(p).filter(x => x.cents !== null).sort((a, 
 /** What stands for a section: a photo of its first product, or a drawing of the first one that has a clear one. */
 function sample(s) {
   const all = s.parts.flatMap(p => p.rows), r = all[0][4] ? all[0] : all.find(r => drawable(r[1])) ?? all[0]
-  return { name: r[1], catalogId: r[0], catalogPhoto: r[4] }
+  return { name: r[1], catalogId: r[0], catalogPhoto: r[0][1] === ':' ? '' : r[4], sample: true }
 }
 function drawResults() {
   const focus = document.activeElement?.id
   const words = norm(query).split(/\s+/).filter(Boolean), out = []
   const known = S.products.filter(p => (shown.has(p.id) || !p.catalogId) && matches(norm(p.name + ' ' + p.detail), words)).slice(0, 60)
   const linked = new Map(S.products.filter(p => p.catalogId).map(p => [p.catalogId, p]))
-  const cardOf = r => card(linked.get(r[0]) ?? { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[4] }, r[2] ?? undefined)
+  const cardOf = r => card(linked.get(r[0]) ?? { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[0][1] === ':' ? '' : r[4] }, { name: r[1], detail: r[3], catalogId: r[0], catalogPhoto: r[0][1] === ':' ? '' : r[4] }, r[2] ?? undefined)
   if (aisle) return drawAisle(cardOf, focus)
   const name = query.trim().replace(/\s+/g, ' ')
   if (words.length && !S.products.some(p => norm(p.name) === norm(name)))
@@ -318,7 +325,7 @@ function drawResults() {
   const here = catalogs.get(shop)
   if (!words.length) out.push(here ? h('div', { class: 'rows' }, here.sections.map((s, k) =>
     h('button', { class: 'aisle', id: 'aisle' + k, onclick: () => go(s) }, picture(sample(s)), h('span', {}, s.name), icon('next')))) : h('p', { class: 'muted' }, 'Cargando productos…'),
-    NOTES[shop] ? h('p', { class: 'muted' }, NOTES[shop]) : '')
+    NOTES[shop] ? h('p', { class: 'muted' }, NOTES[shop], ' Fotos de ', h('a', { href: 'https://es.openfoodfacts.org', target: '_blank', rel: 'noopener' }, 'Open Food Facts'), ' (', h('a', { href: 'https://creativecommons.org/licenses/by-sa/3.0/deed.es', target: '_blank', rel: 'noopener' }, 'CC BY-SA'), ').') : '')
   else if (query.trim().length > 1) for (const n of [shop, ...SHOPS.map(s => s[1]).filter(n => n !== shop)]) {
     const found = (catalogs.get(n)?.rows ?? []).filter(c => !shown.has(linked.get(c.r[0])?.id) && matches(c.key, words))
       .sort((a, b) => b.key.startsWith(words[0]) - a.key.startsWith(words[0]) || a.key.length - b.key.length)

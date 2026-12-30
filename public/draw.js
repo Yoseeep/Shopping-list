@@ -155,16 +155,21 @@ export function pieces(name, detail = '', section = '') {
   return { pack: pack === 'suelto' && !what ? 'bolsa' : pack, what: pack === 'vino' ? INSIDE.find(x => x[0].startsWith('uva')) : what, c }
 }
 /** The drawing as plain data: a list of [tag, attributes, children]. */
-export function drawing(name, detail, section) {
+export function drawing(name, detail, section, brand) {
   const { pack, what, c } = pieces(name, detail, section), [shapes, at] = PACKS[pack](c, darker(c))
-  return [...shapes, ...(at && what ? [['g', { transform: `translate(${at[0]} ${at[1]}) scale(${at[2]})` }, what[1]]] : [])]
+  const all = [...shapes, ...(at && what ? [['g', { transform: `translate(${at[0]} ${at[1]}) scale(${at[2]})` }, what[1]]] : [])]
+  if (!brand) return all
+  // The brand goes on a label in front, as wide as the drawing, so that it can be read in a list.
+  const size = Math.min(13, 96 / brand.length)
+  return [['g', { transform: 'translate(5 -2) scale(.84)' }, all], R(1, 45, 62, 18, 4, '#fff'), ['rect', { x: 1, y: 45, width: 62, height: 18, rx: 4, fill: 'none', stroke: darker(c), 'stroke-width': 1.5 }],
+    ['text', { x: 32, y: 54 + size * .35, 'text-anchor': 'middle', 'font-size': size, 'font-weight': 700, fill: darker(darker(c)), ...(brand.length > 9 ? { textLength: 57, lengthAdjust: 'spacingAndGlyphs' } : {}) }, brand]]
 }
-export function draw(name, detail, section) {
+export function draw(name, detail, section, brand) {
   const make = ([tag, attributes, kids = []]) => {
     const e = document.createElementNS('http://www.w3.org/2000/svg', tag)
     for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v)
-    e.append(...kids.map(make))
+    e.append(...(typeof kids === 'string' ? [kids] : kids.map(make)))
     return e
   }
-  return make(['svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true' }, drawing(name, detail, section)])
+  return make(['svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true' }, drawing(name, detail, section, brand)])
 }
