@@ -94,7 +94,7 @@ test('catalogue refresh: index, one file per run, broken file keeps the old data
   const e = (await a.call('GET', 'catalog')).headers.get('etag'); assert.equal((await a.call('GET', 'catalog', undefined, { 'if-none-match': e })).status, 304)
 })
 test('other shops: every file is well formed, and a product keeps the shop it came from', async () => {
-  for (const [letter, store] of [['a', 'Aldi'], ['j', 'El Jamón'], ['l', 'Lidl'], ['c', 'Carrefour'], ['m', 'MAS']]) {
+  for (const [letter, store] of [['a', 'Aldi'], ['j', 'El Jamón'], ['l', 'Lidl'], ['c', 'Carrefour'], ['m', 'MAS'], ['f', 'Cash Fresh']]) {
     const { status, data, headers } = await a.call('GET', 'catalog?shop=' + letter)
     assert.equal(status, 200); assert.equal(data.shop, store)
     assert.equal(data.rows.length, data.counts.reduce((n, c) => n + c[1], 0))

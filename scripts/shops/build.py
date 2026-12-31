@@ -120,10 +120,10 @@ def lidl():
         m = re.search(r'(?<![\d,.])(\d+ ?[x×] ?)?\d+([.,]\d+)? ?(g|kg|ml|l|cl)\b', x['desc'])
         out.append((s, s, x['sku'], named(x['name'], x['brand']), round(x['price'] * 100) if x['price'] else None, m.group(0) if m else ''))
     return out + list(openfood(lambda st, b: any(re.match(r'lidl', s) for s in st) or 'lidl' in b))
-def mas():
-    # MAS closes its website to automatic reading. These carry the IFA brands, which MAS sells, so they are likely but not certain to be there.
+def mas(tags=('mas', 'supermercado-mas', 'supermercados-mas', 'supermercados mas')):
+    # MAS closes its website to automatic reading, and Cash Fresh, of the same group, has no shop online. These carry the IFA brands, which both sell, so they are likely but not certain to be there.
     out = [(sec, cat, x['id'], named(cap(name), re.sub('^IFA ', '', x['brand'])), None, sz) for sec, cat, x, name, sz in jamon_raw() if x['brand'].startswith('IFA')]
-    more = list(openfood(lambda st, b: re.search(r'\b(eliges|ifa sabe|ifa unnia)\b', b) or st and any(s in ('mas', 'supermercado-mas', 'supermercados-mas', 'supermercados mas') for s in st)))
+    more = list(openfood(lambda st, b: re.search(r'\b(eliges|ifa sabe|ifa unnia)\b', b) or any(s in tags for s in st)))
     return [(section(o[3]) if o[2] else o[0],) * 2 + o[2:] for o in out] + more
 
 # Photos: only those of Open Food Facts (CC BY-SA), as «front_es.9», or «front_es.9@barcode» when the id of the product is not its barcode.
@@ -158,3 +158,4 @@ if ONLY_PRICES:
 else:
     write('Carrefour', 'c', openfood(lambda st, b: 'carrefour' in b or any(s.startswith('carrefour') for s in st)), photo=photo)
     write('Lidl', 'l', lidl(), photo=photo); write('MAS', 'm', mas(), photo=photo)
+    write('Cash Fresh', 'f', mas(('cash-fresh', 'cash fresh', 'cashfresh')), photo=photo)
