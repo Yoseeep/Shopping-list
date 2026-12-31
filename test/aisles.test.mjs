@@ -48,7 +48,7 @@ test('the section of the shop wins over the words', () => {
   assert.equal(of('Leche entera', 'Otros Otros'), 'Leche y huevos')
 })
 const mercadona = JSON.parse(/'(\[\[.*\]\])'/s.exec(read('migrations/0003_categories.sql'))[1].replaceAll("''", "'"))
-const shops = [...'acjlm'].map(l => JSON.parse(read(`data/${l}.txt`)))
+const shops = [...'acfjlm'].map(l => JSON.parse(read(`data/${l}.txt`)))
 test('every section of every shop has its place', () => {
   for (const tree of [mercadona, ...shops.map(s => s.tree)]) for (const [name, parts] of tree) for (const [, part] of parts)
     if (name !== 'Otros') assert.ok(aisle('', `${part} ${name}`) < AISLES.length, `${part} ${name}`)

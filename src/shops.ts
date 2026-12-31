@@ -1,15 +1,16 @@
 import a from '../data/a.txt'
 import c from '../data/c.txt'
+import f from '../data/f.txt'
 import j from '../data/j.txt'
 import l from '../data/l.txt'
 import m from '../data/m.txt'
 import { HttpError, reply } from './http'
 
 /** Shops other than Mercadona, by the letter that starts the ids of their products. scripts/shops writes these files. */
-const FILES: Record<string, string> = { a, c, j, l, m }
-const NAMES: Record<string, string> = { a: 'Aldi', c: 'Carrefour', j: 'El Jamón', l: 'Lidl', m: 'MAS' }
+const FILES: Record<string, string> = { a, c, f, j, l, m }
+const NAMES: Record<string, string> = { a: 'Aldi', c: 'Carrefour', f: 'Cash Fresh', j: 'El Jamón', l: 'Lidl', m: 'MAS' }
 
-export const CATALOG_ID = /^([acjlm]:\d{1,14}|[\d.]{0,12})$/
+export const CATALOG_ID = /^([acfjlm]:\d{1,14}|[\d.]{0,12})$/
 export const shopOf = (catalogId: string) => NAMES[catalogId.split(':')[0]] ?? 'Mercadona'
 
 export function getShop(req: Request, letter: string): Response {

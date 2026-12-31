@@ -17,8 +17,8 @@ test('the brand is written on the drawing', () => {
   assert.ok(!drawing('Plátano').some(x => x[0] === 'text'))
 })
 test('photos of the other shops are ids of Open Food Facts, never addresses', () => {
-  for (const l of 'acjlm') for (const r of JSON.parse(readFileSync(new URL(`../data/${l}.txt`, import.meta.url))).rows) assert.match(r[4], /^(front_[a-z]{2}\.\d+(@\d{1,14})?)?$/, r[0])
+  for (const l of 'acfjlm') for (const r of JSON.parse(readFileSync(new URL(`../data/${l}.txt`, import.meta.url))).rows) assert.match(r[4], /^(front_[a-z]{2}\.\d+(@\d{1,14})?)?$/, r[0])
 })
 test('every catalogue product can be drawn', () => {
-  for (const l of 'acjlm') for (const [id, name, , format] of JSON.parse(readFileSync(new URL(`../data/${l}.txt`, import.meta.url))).rows) assert.ok(drawing(name, format, '').length, id)
+  for (const l of 'acfjlm') for (const [id, name, , format] of JSON.parse(readFileSync(new URL(`../data/${l}.txt`, import.meta.url))).rows) assert.ok(drawing(name, format, '').length, id)
 })

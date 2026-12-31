@@ -23,7 +23,7 @@ function icon(name) {
   svg.append(make('path', { d: ICONS[name] }))
   return svg
 }
-const STORES = ['Mercadona', 'Carrefour', 'Lidl', 'Aldi', 'El Jamón', 'MAS']
+const STORES = ['Mercadona', 'Carrefour', 'Lidl', 'Aldi', 'El Jamón', 'MAS', 'Cash Fresh']
 const PHOTO_HOST = 'https://prod-mercadona.imgix.net/images/'
 /** Address of a photo of Open Food Facts, written in the catalogue as «front_es.9» or «front_es.9@barcode». */
 function openPhoto(id, photo) {
@@ -45,7 +45,7 @@ let order = memo.get('order') ?? ''
 const setOrder = v => { order = v; memo.set('order', v) }
 
 let user = null, families = [], fam = null, S = null, view = 'person', store = memo.get('store') ?? 'Mercadona'
-const SHOPS = [['', 'Mercadona'], ['a', 'Aldi'], ['j', 'El Jamón'], ['l', 'Lidl'], ['c', 'Carrefour'], ['m', 'MAS']] // the letter starts the ids of its products
+const SHOPS = [['', 'Mercadona'], ['a', 'Aldi'], ['j', 'El Jamón'], ['l', 'Lidl'], ['c', 'Carrefour'], ['m', 'MAS'], ['f', 'Cash Fresh']] // the letter starts the ids of its products
 const shopOf = id => (SHOPS.find(s => s[0] && id.startsWith(s[0] + ':')) ?? SHOPS[0])[1]
 let catalogs = new Map(), byId = new Map(), sectionOf = new Map(), shop = memo.get('shop') ?? 'Mercadona', polling = null, toastTimer = 0
 const dates = new Map() // when the prices of each shop were read
@@ -449,6 +449,7 @@ const NOTES = {
   'El Jamón': 'Precios de su web para Sevilla.', Aldi: 'Precios de su web para la península.', Lidl: 'Lidl solo publica el precio de algunos productos.',
   Carrefour: 'Sin precio: Carrefour no deja consultarlo. Productos de Open Food Facts, una base abierta que rellenan sus usuarios.',
   MAS: 'Sin precio: MAS no deja consultarlo. Son sobre todo productos de la marca Eliges, y puede que alguno no esté en tu tienda.',
+  'Cash Fresh': ['Sin precio: Cash Fresh no tiene tienda en internet. Son sobre todo productos de la marca Eliges, y puede que alguno no esté en tu tienda. Las ofertas del mes están en ', h('a', { href: 'https://www.cashfresh.es/folleto-general-del-mes/', target: '_blank', rel: 'noopener' }, 'su folleto'), '.'],
 }
 const PEEK = 5 // how much of the history shows before the catalogue
 let aisle = null, part = 0, whole = false // which section of the shop is open, which category in it, and whether the whole history shows
@@ -488,7 +489,7 @@ function drawResults() {
   const here = catalogs.get(shop)
   if (!words.length) out.push(here ? h('div', { class: 'rows' }, here.sections.map((s, k) =>
     h('button', { class: 'aisle', id: 'aisle' + k, onclick: () => go(s) }, picture(sample(s)), h('span', { class: 'name' }, tidy(s.name)), icon('next')))) : h('p', { class: 'muted' }, 'Cargando productos…'),
-    NOTES[shop] ? h('p', { class: 'muted' }, NOTES[shop], ' Fotos de ', h('a', { href: 'https://es.openfoodfacts.org', target: '_blank', rel: 'noopener' }, 'Open Food Facts'), ' (', h('a', { href: 'https://creativecommons.org/licenses/by-sa/3.0/deed.es', target: '_blank', rel: 'noopener' }, 'CC BY-SA'), ').') : '')
+    NOTES[shop] ? h('p', { class: 'muted' }, ...[NOTES[shop]].flat(), ' Fotos de ', h('a', { href: 'https://es.openfoodfacts.org', target: '_blank', rel: 'noopener' }, 'Open Food Facts'), ' (', h('a', { href: 'https://creativecommons.org/licenses/by-sa/3.0/deed.es', target: '_blank', rel: 'noopener' }, 'CC BY-SA'), ').') : '')
   else if (query.trim().length > 1) for (const n of [shop, ...SHOPS.map(s => s[1]).filter(n => n !== shop)]) {
     const found = (catalogs.get(n)?.rows ?? []).filter(c => !shown.has(linked.get(c.r[0])?.id) && matches(c.key, words))
       .sort((a, b) => b.key.startsWith(words[0]) - a.key.startsWith(words[0]) || a.key.length - b.key.length)
